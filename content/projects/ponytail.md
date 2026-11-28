@@ -858,7 +858,7 @@ flowchart TD
     K1 -->|Yes| KEEP["✅ Keep"]
     K1 -->|No| DROP["🗑️ Drop"]
     TM -->|No| X
-    T -->|No| X{"Matches an example line<br/>- label: &quot;…?"}
+    T -->|No| X{"Matches an example line<br/>- label: #quot;…?"}
     X -->|Yes| XM{"Is the label a mode name?"}
     XM -->|Yes| K2{"Equals the current mode?"}
     K2 -->|Yes| KEEP
@@ -1027,7 +1027,7 @@ graph TD
     INS["ponytail-instructions.js<br/>getPonytailInstructions()"]
     MAP["ponytail-map.js<br/>child process · 3 seconds"]
     RT["ponytail-runtime.js<br/>host detection + writeHookOutput"]
-    FLAG[(".ponytail-active (shared)<br/>+ ponytail-modes/&lt;sha256&gt;<br/>flag · 1 word")]
+    FLAG[(".ponytail-active (shared)<br/>+ ponytail-modes/#lt;sha256#gt;<br/>flag · 1 word")]
     SK -->|"read + filter by mode"| INS
     subgraph HOOKS["Claude / Codex / CodeBuddy / Copilot / Qoder / Cursor hooks"]
       ACT["activate.js<br/>SessionStart"]
@@ -1048,7 +1048,7 @@ graph TD
     TRK -->|"band import (background)"| IMP["ponytail-band-import.js"]
     BFLAG --> BAND
     BAND -->|"button = the same command"| TRK
-    BAND & IMP --> LEDGER[("band/&lt;project&gt;.csv<br/>board.html")]
+    BAND & IMP --> LEDGER[("band/#lt;project#gt;.csv<br/>board.html")]
     CJSON --> CFG
     INS --> OC["OpenCode / Kilo .mjs<br/>V2 context + compaction hook / V1 system.transform"]
     INS --> PI["pi / OMP extension<br/>before_agent_start · sections"]
@@ -1196,7 +1196,7 @@ graph TD
     TB["tool.call: Bash (test commands)"] -->|"pass / fail + pass count"| ST
     TC -->|"code changed: tests go stale"| ST
     TT["turn.complete"] -->|"cost, turns, tokens, agent time<br/>who still calls removed → openCallers<br/>session name and model read from the transcript"| ST
-    TT --> CSV[("~/.config/ponytail/band/&lt;project&gt;.csv<br/>one row per task")]
+    TT --> CSV[("~/.config/ponytail/band/#lt;project#gt;.csv<br/>one row per task")]
     CSV --> BD["board.html<br/>rebuilt every turn"]
     TT -.->|"optional, https"| WH["webhook"]
     ST --> UI["ui.render AbovePrompt<br/>two views: compact / details"]

@@ -864,7 +864,7 @@ flowchart TD
     K1 -->|是| KEEP["✅ 保留"]
     K1 -->|否| DROP["🗑️ 丢弃"]
     TM -->|否| X
-    T -->|否| X{"匹配示例行<br/>- label: &quot;…？"}
+    T -->|否| X{"匹配示例行<br/>- label: #quot;…？"}
     X -->|是| XM{"label 是 mode 名？"}
     XM -->|是| K2{"等于当前 mode？"}
     K2 -->|是| KEEP
@@ -1033,7 +1033,7 @@ graph TD
     INS["ponytail-instructions.js<br/>getPonytailInstructions()"]
     MAP["ponytail-map.js<br/>子进程 · 3 秒"]
     RT["ponytail-runtime.js<br/>宿主探测 + writeHookOutput"]
-    FLAG[(".ponytail-active（共享）<br/>+ ponytail-modes/&lt;sha256&gt;<br/>flag · 1 个单词")]
+    FLAG[(".ponytail-active（共享）<br/>+ ponytail-modes/#lt;sha256#gt;<br/>flag · 1 个单词")]
     SK -->|"读取 + 按 mode 过滤"| INS
     subgraph HOOKS["Claude / Codex / CodeBuddy / Copilot / Qoder / Cursor hooks"]
       ACT["activate.js<br/>SessionStart"]
@@ -1054,7 +1054,7 @@ graph TD
     TRK -->|"band import（后台）"| IMP["ponytail-band-import.js"]
     BFLAG --> BAND
     BAND -->|"按钮 = 同一条命令"| TRK
-    BAND & IMP --> LEDGER[("band/&lt;项目&gt;.csv<br/>board.html")]
+    BAND & IMP --> LEDGER[("band/#lt;项目#gt;.csv<br/>board.html")]
     CJSON --> CFG
     INS --> OC["OpenCode / Kilo .mjs<br/>V2 context + compaction hook / V1 system.transform"]
     INS --> PI["pi / OMP extension<br/>before_agent_start · sections"]
@@ -1202,7 +1202,7 @@ graph TD
     TB["tool.call: Bash（测试命令）"] -->|"pass / fail + 通过数"| ST
     TC -->|"改了代码：测试变 stale"| ST
     TT["turn.complete"] -->|"成本、轮数、tokens、agent 时间<br/>removed 还被谁调用 → openCallers<br/>从 transcript 读会话名、模型"| ST
-    TT --> CSV[("~/.config/ponytail/band/&lt;项目&gt;.csv<br/>每任务一行")]
+    TT --> CSV[("~/.config/ponytail/band/#lt;项目#gt;.csv<br/>每任务一行")]
     CSV --> BD["board.html<br/>每轮重建"]
     TT -.->|"可选，https"| WH["webhook"]
     ST --> UI["ui.render AbovePrompt<br/>紧凑 / 详情两种视图"]
