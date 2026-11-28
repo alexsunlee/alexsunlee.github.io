@@ -202,3 +202,74 @@ body[data-slug="404"] .center.minimal {
     padding-left: 2rem;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Bilingual site: English lives at /, Chinese under /zh/.
+// ---------------------------------------------------------------------------
+
+// Language switch at the top of every page, linking to the same page in the other language.
+.lang-switch {
+  margin: 0 0 0.6rem;
+  text-align: right;
+  font-size: 0.9rem;
+  a {
+    display: inline-block;
+    padding: 0.15rem 0.75rem;
+    border: 1px solid var(--lightgray);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--darkgray);
+    font-weight: 600;
+    text-decoration: none;
+    &:hover {
+      border-color: var(--secondary);
+      color: var(--secondary);
+    }
+  }
+}
+
+// The language switch sits above the note's own H1, so that H1 is no longer the first child; hide it too.
+article > .markdown-preview-view > .lang-switch:first-child + h1 {
+  display: none;
+}
+
+// English gloss under the poem on the English home page.
+.poem-gloss {
+  margin: -0.6rem 0 1.2rem;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+  color: var(--gray);
+}
+
+// The site chrome follows the site locale (English). On Chinese pages, relabel the few visible strings.
+// `visibility` keeps each label's own font size and box; the Chinese text is drawn on top of it.
+@mixin zh-label($text) {
+  position: relative;
+  visibility: hidden;
+  &::after {
+    content: $text;
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: visible;
+    white-space: nowrap;
+  }
+}
+
+body[data-slug^="zh/"] {
+  .toc .toc-header h3 {
+    @include zh-label("目录");
+  }
+  .backlinks > h3 {
+    @include zh-label("反向链接");
+  }
+  .explorer .title-button h2 {
+    @include zh-label("学习笔记");
+  }
+  .search .search-button p {
+    @include zh-label("搜索");
+  }
+  .breadcrumb-container .breadcrumb-element:first-child a {
+    @include zh-label("首页");
+  }
+}

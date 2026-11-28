@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=./quartz/plugins/quartz-plugins.schema.json
 configuration:
-  pageTitle: Alex的学习空间
+  pageTitle: Alex's Learning Space
   pageTitleSuffix: ""
   enableSPA: true
   enablePopovers: true
   analytics: null
-  locale: zh-CN
+  locale: en-US
   baseUrl: alexsunlee.github.io
   ignorePatterns:
     - private
@@ -160,7 +160,7 @@ plugins:
   - source: "@quartz-community/explorer"
     enabled: true
     options:
-      title: 学习笔记
+      title: Notes
       folderDefaultState: open
     layout:
       position: left
@@ -218,7 +218,7 @@ plugins:
   - source: "@quartz-community/breadcrumbs"
     enabled: true
     options:
-      rootName: 首页
+      rootName: Home
     layout:
       position: beforeBody
       priority: 5
@@ -234,7 +234,7 @@ plugins:
         categoryId: DIC_kwDOVgk5284DKPq-
         mapping: pathname
         inputPosition: top
-        lang: zh-CN
+        lang: en
     layout:
       position: afterBody
       priority: 10

@@ -1,11 +1,16 @@
 ---
+title: "Karpathy-Skills · LLM 编码行为准则解析"
+lang: zh
+aliases:
+  - AI Learning/Karpathy-Skills · LLM 编码行为准则解析
 tags: [AI-Learning, Skill, Claude-Code, Cursor, Prompt工程, 编码Agent, 行为准则]
 created: 2026-09-29
-updated: 2026-10-09
+updated: 2026-11-27
 source: andrej-karpathy-skills (plugin v1.0.0, github.com/multica-ai/andrej-karpathy-skills)
 version: 基于 commit 2c60614（2026-04-20）
-related: ["[[Karpathy-Skills · YouTube 演讲稿]]", "[[Reverse-Skill · 逆向安全技能路由系统架构解析]]", "[[Ponytail · 提示词分发系统架构解析]]", "[[Paperclip · AI 智能体公司控制平面学习笔记]]"]
 ---
+
+<p class="lang-switch"><a href="/projects/karpathy-skills">English</a></p>
 
 # Karpathy-Skills · LLM 编码行为准则解析
 
@@ -19,7 +24,7 @@ related: ["[[Karpathy-Skills · YouTube 演讲稿]]", "[[Reverse-Skill · 逆向
 
 ### 1.1 要解决的问题
 
-项目源自 Karpathy 在 X 上的一条帖子（2026-01-26），他总结了当前编码模型的三类典型毛病：
+项目源自 Karpathy 在 X 上的一条帖子（2026-01-26）。README 从帖子里摘了三段，对应当前编码模型的三类典型毛病：
 
 | #   | Karpathy 原话（节选）                                                                                                                     | 本质问题                  |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
@@ -126,16 +131,17 @@ flowchart LR
 
 ### 3.4 一致性维护：人工同步（没有构建步骤）
 
-`CURSOR.md` 的 *For contributors* 要求：改原则时**必须**手动同步 `CLAUDE.md` 和 `.mdc`；`SKILL.md` 则是「如果希望发布出去的文本一致，也要更新」——措辞更弱。这是个**典型的多副本漂移风险**。
+`CURSOR.md` 的 *For contributors* 要求：改原则时要手动让 `CLAUDE.md` 和 `.mdc` 保持同步；`SKILL.md` 则是「如果希望发布出去的文本一致，也要更新」——措辞更弱。这是个**典型的多副本漂移风险**。
 
-用 `diff` 实测（commit 2c60614）：`CLAUDE.md` 与 `.mdc` 的正文除 H1 标题外**完全一致**；`SKILL.md` 与它们的差异如下：
+用 `diff` 实测（commit 2c60614）：`CLAUDE.md` 与 `.mdc` 的正文除 H1 标题外**完全一致**；三份文件之间的差异如下：
 
 | 差异点                                  | SKILL.md                   | CLAUDE.md | .mdc                      |
 | ------------------------------------ | -------------------------- | --------- | ------------------------- |
 | YAML frontmatter                     | `name/description/license` | 无         | `description/alwaysApply` |
+| H1 标题                                | `Karpathy Guidelines`      | `CLAUDE.md` | `Karpathy behavioral guidelines` |
 | Karpathy 原帖链接                        | ✅                          | ❌         | ❌                         |
 | 「Merge with project-specific instructions」 | ❌                     | ✅         | ✅                         |
-| 末尾「These guidelines are working if…」 | ❌                          | ✅         | ✅                         |
+| 末尾的分隔线和「These guidelines are working if…」 | ❌                  | ✅         | ✅                         |
 
 > [!question] 改进思路（自己的思考）
 > 若准则数量增多，可用一个源文件 + 简单脚本生成三种载体（或 CI 里 diff 校验正文一致），避免手工漂移。当前只有 4 条原则，手动同步也可以接受——这本身就是「Simplicity First」。
@@ -176,7 +182,7 @@ Behavioral guidelines to reduce common LLM coding mistakes, derived from [Andrej
 | 行   | 分析                                                                                                                               |
 | --- | -------------------------------------------------------------------------------------------------------------------------------- |
 | L7  | H1 标题。                                                                                                                           |
-| L9  | 声明**来源与目的**："reduce mistakes"——定位是纠偏，不是教新技能。附原帖链接，增加权威性。                                                                         |
+| L9  | 声明**来源与目的**："reduce common LLM coding mistakes"——定位是纠偏，不是教新技能。附原帖链接，增加权威性。                                                                         |
 | L11 | **Tradeoff 声明——很有设计感的一行**。明确告诉模型：这套规则偏向「谨慎 > 速度」，但**琐碎任务自行判断**。作用是防止模型机械执行（比如改个错别字也先列 5 条假设再问用户），给了一个「逃生口」。好的 Prompt 会主动说出自己的代价。 |
 
 ### 4.3 原则 ① Think Before Coding（L13–L21）
@@ -269,11 +275,11 @@ The test: Every changed line should trace directly to the user's request.
 | L49 | **验收标准：每一行改动都能追溯到用户请求**。这是一个 diff 级别可检查的判据，也是整套准则里最好用的一条 review 标准。 |
 
 > [!example] EXAMPLES.md 对照
-> 「修复空 email 导致校验器崩溃」：❌ 顺手增强 email 校验、加用户名长度校验、改注释、加 docstring；✅ 只改判空那两行。
+> 「修复空 email 导致校验器崩溃」：❌ 顺手增强 email 校验、加用户名长度校验、改注释、加 docstring；✅ 只动和这个 bug 直接相关的几行：把判空写对，并让后面的 `@` 检查改用同一个变量。
 
 ### 4.6 原则 ④ Goal-Driven Execution（L51–L67）
 
-```markdown
+````markdown
 ## 4. Goal-Driven Execution
 
 **Define success criteria. Loop until verified.**
@@ -284,12 +290,14 @@ Transform tasks into verifiable goals:
 - "Refactor X" → "Ensure tests pass before and after"
 
 For multi-step tasks, state a brief plan:
+```
 1. [Step] → verify: [check]
 2. [Step] → verify: [check]
 3. [Step] → verify: [check]
+```
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-```
+````
 
 | 行 | 分析 |
 |---|---|
@@ -299,17 +307,17 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 | L57 | 「修 bug」→ 先写**复现测试**，再修。保证「修的确实是那个 bug」。 |
 | L58 | 「重构」→ 前后测试都通过。重构的定义就是「行为不变」，测试就是行为的契约。 |
 | L60 | 多步任务先给简短计划。 |
-| L61–L65 | **计划模板**：每一步都绑定 `verify: [check]`。把「计划」和「验收」绑在同一行，是这条原则的精髓——没有验证手段的步骤不算步骤。 |
+| L61–L65 | **计划模板**（L61 和 L65 是包住它的代码围栏，模板本身是 L62–L64）：每一步都绑定 `verify: [check]`。把「计划」和「验收」绑在同一行，是这条原则的精髓——没有验证手段的步骤不算步骤。 |
 | L67 | 解释**为什么**：强标准让 Agent 能**独立循环**；弱标准（"make it work"）只能不停回头问人。这句话把原则 ④ 和原则 ① 联系起来：前者减少不必要的提问，后者保证必要的提问。 |
 
 > [!note] SKILL.md 与 CLAUDE.md 的差别
-> CLAUDE.md 在 L67 之后还有一段「These guidelines are working if: fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation」——这是给人的**效果度量**，SKILL.md 版本省略了。
+> CLAUDE.md 在对应的这一句之后（它自己的 L63–L65）还有一条分隔线和一段「These guidelines are working if: fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.」——这是给人的**效果度量**，SKILL.md 版本省略了。
 
 ### 4.7 写作手法总结（可迁移到自己写 Skill）
 
 | 手法 | 在本 Skill 中的体现 |
 |---|---|
-| 口号 + 细则两层结构 | 每条原则一句粗体口号 + 4~5 条可执行动作 |
+| 口号 + 细则两层结构 | 每条原则一句粗体口号 + 3~6 条可执行动作 |
 | 否定式清单 | `No… / Don't…` 精确压制模型的已知坏习惯 |
 | 量化锚点 | 「200 行 → 50 行」 |
 | 角色化自检 | 「资深工程师会觉得复杂吗？」 |
@@ -331,7 +339,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 装好后所有项目都能用 `karpathy-guidelines` 这个 Skill；模型会根据 description 在编码相关任务中自动加载，也可以在提示中直接点名让它用这个 skill。
 
-> 仓库已迁移到 `multica-ai/andrej-karpathy-skills`，旧地址一般会被 GitHub 自动重定向。
+> 这个仓库现在也能通过 `multica-ai/andrej-karpathy-skills` 访问，两个地址实测指向同一个提交。README 和插件清单里写的仍是 `forrestchang`，照着上面的命令安装即可。
 
 ### 5.2 方式 B：CLAUDE.md（单项目，常驻生效）
 
@@ -412,14 +420,14 @@ curl https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/
 
 ### 6.4 勘误：EXAMPLES.md 里一个「复现不了 bug」的复现测试
 
-原则 ④ 的 Example 3（*Test-First Verification*，EXAMPLES.md L454–L496）要演示「先写复现测试，再修 bug」：
+原则 ④ 的 Example 3（*Test-First Verification*，EXAMPLES.md L454–L494）要演示「先写复现测试，再修 bug」：
 
-- 用户报告：分数相同时排序结果不稳定。
+- 用户报告：出现重复分数时排序出错（原文 *"The sorting breaks when there are duplicate scores"*）。「同分时顺序不确定」是测试注释里的说法。
 - ✅ 版的测试只断言了 `score` 字段：`100, 100, 90`。
-- 但两个 100 分的人（Alice、Bob）**谁排前面，这三条断言都检查不到**。只要按分数降序排，这个测试永远通过，注释里的「跑 10 次 → 因为顺序不一致而失败」不可能发生。
-- 另外，❌ 版和 ✅ 版的 `sort_scores` 代码**一字不差**，差别只在「有没有先写测试」。
+- 但两个 100 分的人（Alice、Bob）**谁排前面，这三条断言都检查不到**。示例没有给出修复前的实现，但只要它是按分数降序排的，这个测试就永远通过，注释里的「跑 10 次 → 因为顺序不一致而失败」不可能发生。
+- 另外，❌ 版和 ✅ 版的 `sort_scores` 函数签名和 return 语句**完全相同**（✅ 版只多一行 docstring），差别只在「有没有先写测试」。
 
-要真正复现，断言应该检查同分时的次序，例如 `assert [r['name'] for r in result] == ['Alice', 'Bob', 'Charlie']`。
+要真正复现，测试得同时满足两点：断言要检查同分时的次序；输入里同分的两项要按「错的顺序」摆放。示例的输入本来就是 Alice 在前、Bob 在后，而 Python 的 `sorted` 是稳定排序，只按分数排也会保持这个顺序，所以光把断言改成检查名字还是红不了。把 Bob 放到 Alice 前面，再断言 `[r['name'] for r in result] == ['Alice', 'Bob', 'Charlie']`，修复前才会失败。
 
 > [!warning] 启发
 > 这恰好说明原则 ④ 的难点：**测试必须能在 bug 存在时失败**，否则「先写测试」只是形式。写复现测试后，应先确认它在修复前是红的——这一步本身就是 `verify: [check]`。

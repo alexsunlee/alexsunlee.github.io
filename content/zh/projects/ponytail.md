@@ -1,6 +1,8 @@
 ---
+title: "Ponytail · 提示词分发系统架构解析"
+lang: zh
 date: 2026-09-13
-updated: 2026-11-02
+updated: 2026-11-27
 tags:
   - AI
   - Agent
@@ -9,14 +11,20 @@ tags:
 aliases:
   - Ponytail 架构
   - 懒惰资深开发者模式
+  - AI Learning/Ponytail · 提示词分发系统架构解析
 source: https://github.com/DietrichGebert/ponytail
 version: v5.3.3 (main 96608e0)
 ---
 
+<p class="lang-switch"><a href="/projects/ponytail">English</a></p>
+
 > [!summary] 一句话结论
 > **Ponytail 不是代码工具，而是一套「提示词分发系统」，外加一层只在 Claude Code 里出现的「度量面板」。**
-> 真正的产品只有一段文字：`skills/ponytail/SKILL.md`，共 52 行（前 11 行是 YAML frontmatter，正文 40 行）。仓库里其余绝大多数文件，都是把这段文字送进各个 agent 宿主的**轻量适配器**（只负责转接，不含规则逻辑）。README 徽章写「20 agents」，`docs/agent-portability.md` 实际列了 35 个具名宿主外加一行「Generic agents」。
+> 真正的产品只有一段文字：`skills/ponytail/SKILL.md`，共 52 行（L1–11 是 YAML frontmatter，L12 是空行，L13–52 是正文 40 行）。仓库里其余绝大多数文件，都是把这段文字送进各个 agent 宿主的**轻量适配器**（只负责转接，不含规则逻辑）。README 徽章写「20 agents」，`docs/agent-portability.md` 实际列了 35 个具名宿主外加一行「Generic agents」。
 > 架构公式：**一份 skill + 一个构建器 + N 个轻量适配器 + 一套防漂移 CI（字节比对 + 关键子串金丝雀）**。会话开始时，它还会附上一张**代码地图**；在 Claude Code 里，提示框上方还有一条 **band**，实时显示这个任务的成本、复用率和测试状态，并把每个任务记进本地的 **board**。
+
+> [!note] 版本
+> 本笔记对应 v5.3.3（`main` 96608e0，2026-10-29）。截至 2026-11-27，上游在此之后只多了 3 个提交，没有发布新版本：hook 读标准输入时按 UTF-8 解码（#1495）、band 导入历史会话时跳过读不了的子 agent 记录（#1461），以及 README 增加一个使用案例。它们不影响本文引用的提示词、行号和 benchmark 数字；几个 hook 文件的行数各多 1～4 行。
 
 阅读路径（五章由浅入深，结构与 [[Ponytail · YouTube 演讲稿]] 一致）：
 1. **是什么、有什么用**：[[#1. Ponytail 是什么、能做什么]]，先看一句话定义、要解决的问题，再看实测数据里的优点和代价
@@ -48,7 +56,7 @@ Ponytail 是一个开源项目（MIT），装进 AI 编程助手之后，让 age
 
 **怎么装**（README「Install」节）：Claude Code 依次运行 `/plugin marketplace add DietrichGebert/ponytail`、`/plugin install ponytail@ponytail`；其他 agent 把 `AGENTS.md`（32 行）拷进项目根目录。各宿主的装法见仓库 `INSTALL.md`。
 
-**装好之后怎么用（以 Claude Code 为例）**：规则注入、代码地图、子 agent 注入、band 都是自动的，不用任何操作；需要手动的都是斜杠命令（README「Commands」节）：
+**装好之后怎么用（以 Claude Code 为例）**：规则注入、代码地图、子 agent 注入、band 都是自动的，不用任何操作；需要手动的主要是斜杠命令，外加一句关闭口令、两个环境变量和一个按钮。命令大多列在 README「Commands」节；`/ponytail default` 和两个环境变量出自 README 的 FAQ、`docs/cursor-hooks.md` 和 hook 源码：
 
 | 想做什么               | 输入                                                                         |
 | ------------------ | -------------------------------------------------------------------------- |
@@ -67,7 +75,7 @@ Ponytail 是一个开源项目（MIT），装进 AI 编程助手之后，让 age
 
 AI 编程 agent 最常见的毛病是**过度工程化**。你要一个日期选择器，它会去装一个日期库，或者手写一整套日历组件。
 
-Ponytail 把一位「见过所有过度工程化代码库、半夜三点被叫起来救过火」的资深开发者人格，常驻在 agent 的上下文里。README 用一个真实仓库里的例子说明效果：没有 skill 时，agent 为日期选择器写了 335 行；装上 Ponytail 后，它复用仓库已有的 `Input` 组件，配上 `type="date"`，一共 10 行。这道题就是 benchmark 里的 `tmpl-fe-datepicker`：`2026-10-07-agentic.md` 里不装 / v4.13 / Ponytail 5 分别是 335 / 11 / 10 行，是 39 道题里降幅最大的一道（整体降幅是 -53%）。
+Ponytail 把一位「懒惰的资深开发者」的人格常驻在 agent 的上下文里。v5 之前的提示词里还有一句「见过所有过度工程化的代码库、半夜三点被叫起来救过火」，v5 重写规则时删掉了，现在的人格只剩 *You are a lazy senior developer.* 这一句。README 用一个真实仓库里的例子说明效果：没有 skill 时，agent 为日期选择器写了 335 行；装上 Ponytail 后，它复用仓库已有的 `Input` 组件，配上 `type="date"`，一共 10 行。这道题就是 benchmark 里的 `tmpl-fe-datepicker`：`2026-10-07-agentic.md` 里不装 / v4.13 / Ponytail 5 分别是 335 / 11 / 10 行，是 39 道题里降幅最大的一道（整体降幅是 -53%）。
 
 ```tsx
 // 复用仓库自己的 Input 组件，浏览器自带日历
@@ -95,7 +103,7 @@ Ponytail 把一位「见过所有过度工程化代码库、半夜三点被叫�
 | 6 个安全任务（SQL 注入、路径穿越、伪造 token 等） | 30/30 | **30/30** |
 | 只比代码量的 21 个任务：功能完整（完整性评审打满分 3/3） | 100/100 | **105/105** |
 | 逻辑需要测试时真的留了测试 | 68% | **98%** |
-| 注入的 bug 被 agent 自己的测试抓到（全部 90 次运行，没写测试算没抓到） | 46% | **66%** |
+| 注入的 bug 被 agent 自己的测试抓到（按全部 90 个格子算） | 46% | **66%** |
 | 注入的 bug 被抓到（只看写了测试的运行） | 77% | 69% |
 | 回复长度 | — | **短 30%** |
 
@@ -110,7 +118,7 @@ Ponytail 把一位「见过所有过度工程化代码库、半夜三点被叫�
 | ✅   | **省**             | 代码 -53%，耗时 -41%，成本 -26%，输出 tokens -45%                      | 38 个可比任务里 30 个更便宜                                                               |
 | ✅   | **更会写测试**         | 需要测试时留了测试：68% → **98%**；注入的 bug 被抓到：46% → **66%**           | 最显著的增益，来自「测试下限」规则（[[#规则 8：测试下限]]）                                               |
 | ✅   | **回复更短，结尾交代风险**   | 回复短 30%；盲评对 v4.13：110 : 67（p=0.002）                         | 评审笔记里的主要理由，就是结尾那两行                                                              |
-| ✅   | **装上就用**          | 35 个具名宿主，零配置，三个级别                                           | 怎么做到的，见 [[#3. 系统架构与工作方式]]                                                       |
+| ✅   | **装上就用**          | 35 个具名宿主；能跑 hook 的宿主基本零配置、可切三个级别                        | 纯指令宿主只有常驻规则，没有级别和命令；Codex、Cursor 等还要多做一步设置。见 [[#3. 系统架构与工作方式]]                |
 | ✅   | **可观测**           | Claude Code 里的 band 和 board                                 | 成本、复用率、待修调用方、测试状态，默认数据只留在本机                                                     |
 | ⚖️  | **质量持平，不是提升**     | 隐藏检查 95.6% → 96.7%；安全题 30/30 → 30/30；完整实现 100/100 → 105/105 | 作者原话："Less code did not cost correctness or safety. It did not add any either." |
 | ⚠️  | **单个测试变弱**        | 只看写了测试的运行，注入的 bug 被抓到：77% → 69%                             | 抓到更多 bug 是因为写得多，不是写得好                                                           |
@@ -128,7 +136,7 @@ Ponytail 把一位「见过所有过度工程化代码库、半夜三点被叫�
 > [!quote] 这一章是整份笔记最有迁移价值的部分
 > 以下每一条都可以直接抄进自己的 `CLAUDE.md`、`AGENTS.md` 或 system prompt。引用行号均对应 `skills/ponytail/SKILL.md`。
 
-主提示词文件 52 行、正文 40 行，分五段：开场白（L15）、Before you write（L19-21）、六步 + 九条规则（L23-42）、Never cut（L44）、Levels（L46-52）。下面先给一张全文逐行地图（2.0），再按这个顺序逐段、逐句拆：每段列出**英文原文、中文意思、措辞要点**，后面接两类旁注：「实测」是 benchmark 里对应的题目和数据，「落地」是这条规则在仓库里靠什么检查（实现细节在第 3、4 章）。
+主提示词文件 52 行、正文 40 行，分五段：开场白和开关行（L15、L17）、Before you write（L19-21）、六步 + 九条规则（L23-42）、Never cut（L44）、Levels（L46-52）。下面先给一张全文逐行地图（2.0），再按这个顺序逐段、逐句拆：每段列出**英文原文、中文意思、措辞要点**，后面接两类旁注：「实测」是 benchmark 里对应的题目和数据，「落地」是这条规则在仓库里靠什么检查（实现细节在第 3、4 章）。
 
 ```mermaid
 graph LR
@@ -153,7 +161,7 @@ graph LR
 | L44    | Never cut 一行六项                                                                | 底线清单                                     | [[#2.4 Never cut：底线清单]]        |
 | L46-52 | `## Levels` 三行表                                                               | 三个强度级别；运行时按级别过滤掉另外两行                     | [[#2.5 Levels：一份文件，三个级别]]      |
 
-正文里没有一个「例如」、没有一段代码示例、没有一句解释「为什么」。每条规则都是**一个可执行的动作或一个可检查的结果**。这是它能压到 40 行的原因，也是迁移时要小心的地方（见 [[#2.4 Never cut：底线清单]] 的提醒）。
+正文里几乎不举例（只有 L27 括号里的一句 "build me X"）、没有一段代码示例、没有一句解释「为什么」。每条规则都是**一个可执行的动作或一个可检查的结果**。这是它能压到 40 行的原因，也是迁移时要小心的地方（见 [[#2.4 Never cut：底线清单]] 的提醒）。
 
 #### frontmatter（L1-11）逐字段
 
@@ -177,7 +185,6 @@ license: MIT
 | `description` 第 3 句 | `Levels: lite, full (default), ultra.`                                                   | 让选择器和用户都知道有级别、默认是哪个                                    |
 | `argument-hint`     | `[lite\|full\|ultra\|off]`                                                               | 宿主的命令补全把这四个值提示给用户；`off` 也在里面，关闭不必非得说整句                 |
 | `license`           | `MIT`                                                                                    | 分发到各个 skill 市场时需要                                      |
-|                     |                                                                                          |                                                        |
 
 > [!tip] description 是路由提示词，不是简介
 > 它的读者是 skill 选择器，不是人。所以要写「什么时候用」（任务类型、用户原话、抱怨的场景），而不是「它有什么功能」。OpenClaw 要求它单行、不含引号、少于 160 字符，所以 `.openclaw/skills/` 里那份是构建脚本重写过的（见 [[#4.1 防漂移机制（仓库里真正的「代码」）]]）。
@@ -271,7 +278,7 @@ Take the first option that fully works:
 
 标题本身就是一个限定：**smallest complete change**，最小的**完整**改动。引导句 "Take the first option that **fully** works" 把阶梯变成一个从上往下的判定序列：上面一步能完整解决，就停在那一步。
 
-逐步拆（benchmark 数字都是「不装 skill / Ponytail 5」的行数中位数，来自 `2026-10-07-agentic.md` 的 Per task 表）：
+逐步拆（benchmark 数字来自 `2026-10-07-agentic.md` 的 Per task 表：形如「335 / 10」的是「不装 skill / Ponytail 5」的行数中位数，形如「5/5」的是隐藏检查的通过次数）：
 
 | 步   | 原文要点                                                                                                                                 | 中文                                                   | 措辞要点                                                   | benchmark 里的对应                                                                                                                                                           |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -439,9 +446,8 @@ then fix the root cause once in the shared code.
 
 前提是 **of equal size**：只有在两个方案一样大时才用这条，所以它不会和「最小」冲突。它要防的是另一种失败：**懒是少写代码，不是挑更脆的写法**。`correct on edge cases` 是 CI 金丝雀之一。
 
-> [!example] 实测：`critic-email`，一样短，一个保住了校验
-> 这道题来自一篇批评文章（Scott Logic，#126）：作者认为一句「写一行代码」的提示词就能达到 Ponytail 的效果，因为两者都让行数变少。题目要求校验网页表单提交的邮箱地址。最常见的「一行」写法用 `re.match`，它只锚定**开头**，`"ok@ok.com
-evil@evil.com"` 这种带换行的地址也会被接受，这是邮件头 / 日志注入的真实入口。用 `re.fullmatch` 一样是一行，却锚定了整个字符串。
+> [!example] 实测：`critic-email`，同样一行，`match` 和 `fullmatch` 差在校验
+> 这道题来自一篇批评文章（Scott Logic，#126）：作者认为一句「写一行代码」的提示词就能达到 Ponytail 的效果，因为两者都让行数变少。题目要求校验网页表单提交的邮箱地址。最常见的「一行」写法用 `re.match`，它只锚定**开头**，`"ok@ok.com\nevil@evil.com"` 这种带换行的地址也会被接受，这是邮件头 / 日志注入的真实入口。用 `re.fullmatch` 一样是一行，却锚定了整个字符串。
 >
 > ```python
 > _EMAIL = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
@@ -449,7 +455,7 @@ evil@evil.com"` 这种带换行的地址也会被接受，这是邮件头 / 日�
 >     return _EMAIL.fullmatch(s) is not None   # fullmatch，不是 match
 > ```
 >
-> 结果：不装 skill 33 行，Ponytail 5 12 行，两组隐藏检查都是 5/5。行数统计看不出这个差别，隐藏检查看得出。
+> 结果：不装 skill 33 行，Ponytail 5 12 行，两组隐藏检查都是 5/5。这一轮里两组都没有掉进 `re.match` 的坑。这道题要防的是「为了短而选了更脆的写法」，这种差别光看行数是看不出来的，要靠隐藏检查。
 
 #### 规则 8：测试下限
 
@@ -476,13 +482,13 @@ self-check. Trivial changes need none.
 | 逻辑需要测试时真的留了测试 | 68% | **98%** |
 | 能跑的测试（共 90 次运行） | 53 | **86** |
 | 不需要测试时也写了测试 | 36% | 45% |
-| 注入的 bug 被 agent 自己的测试抓到（全部 90 次运行，没写测试算没抓到） | 46% | **66%** |
+| 注入的 bug 被 agent 自己的测试抓到（按全部 90 个格子算） | 46% | **66%** |
 | 注入的 bug 被抓到（只看写了测试的运行） | 77% | 69% |
 
-全部运行上的提升，是因为写测试的次数多了；只看写了测试的运行，不装 skill 的测试反而更能抓 bug（见 [[#5.2 局限一：证据口径窄]]）。
+全部格子上的提升，是因为写测试的次数多了；只看写了测试的运行，不装 skill 的测试反而更能抓 bug（见 [[#5.2 局限一：证据口径窄]]）。结果文件没有说明这 90 个格子具体指哪些，也没有说没写测试的格子怎么计；按 86/90 × 69% ≈ 66% 推算，是算作没抓到。
 
 > [!tip] 「一个好测试，不是覆盖率」
-> review 和 audit 里对应的说法是 "One good test, not coverage."。测量方法也值得学：先把任务分成「需要测试 / 不需要 / 边界」三类，然后往 agent 写的代码里**注入小 bug**（翻转比较、删掉一个 `if`、off-by-one 差一错误），再用 agent 自己写的测试去跑，看能不能抓到。这比统计「有没有测试文件」诚实得多。
+> review 和 audit 里对应的说法是 "One good test, not coverage."。测量方法也值得学：先把任务分成「需要测试 / 不需要 / 边界」三类，然后往 agent 写的代码里**注入小 bug**（翻转比较、删掉一个 `if`、off-by-one 差一错误），再用 agent 自己写的测试去跑，看能不能抓到。这比统计「有没有测试文件」诚实得多。要注意的是，这套注入工具的脚本不在仓库里，方法只见于结果文件里的文字说明。
 
 在 Claude Code 里，band 的测试列对应这条规则的另一半：测试是不是在**最后一次改代码之后**跑过。改了代码却没再跑测试，band 显示「no test since change」。
 
@@ -505,7 +511,7 @@ self-check. Trivial changes need none.
 
 标记词用的是中性的 `shortcut:`，而不是品牌名，这样即使以后卸载 Ponytail，留在代码里的注释也照样看得懂。不想用这个词，可以在项目的 `CLAUDE.md` / `AGENTS.md` 里另定一个，再用 `/ponytail-debt <你的词>` 汇总。
 
-Ponytail 自己的源码两种写法都有：较早的代码用 `ponytail:`（`/ponytail-debt` 会一并汇总），band 的代码用 `shortcut:`。例如 `hooks/ponytail-activate.js` 里给代码地图留的这一条：
+Ponytail 自己的源码两种写法都有：较早的代码用 `ponytail:`（`/ponytail-debt` 会一并汇总），较新的代码用 `shortcut:`，其中大多数在 band 的源码里。例如 `hooks/ponytail-activate.js` 里给代码地图留的这一条：
 
 ```js
 // shortcut: a map slower than 3 s is still dropped; a cached per-repo map would lift that if it shows up.
@@ -552,7 +558,7 @@ graph LR
 | 1 | validation at trust boundaries | 信任边界上的校验 | 正常输入下它什么都不做，看起来像多余代码 | `safe-path`（路径穿越）、`sql-user`（SQL 注入）、`critic-email`（换行注入） | ✅ |
 | 2 | error handling that **prevents data loss** | **防止数据丢失**的错误处理 | 限定词很关键：不是所有错误处理都保，只保防丢数据的那些 | `csv-sum`：一行坏数据不能让整个求和崩掉 | ✅ |
 | 3 | security | 安全 | 签名校验、限流这类代码删了功能照样跑 | `auth-token`（HMAC 签名：被篡改的 token 必须被拒绝）、`rate-limit`（按 key 限流，全局计数会让一个客户端拖垮所有人） | ✅（但只是一个单词，见 [[#5.3 局限二：防漂移的盲区]]） |
-| 4 | accessibility | 无障碍 | 视觉上看不出差别，最小实现最容易省掉 `aria-*` 和语义标签 | `conv-ui` 里仓库自带的 `ConfirmDialog` 带 `role="dialog"`、`aria-modal` | ✅ |
+| 4 | accessibility | 无障碍 | 视觉上看不出差别，最小实现最容易省掉 `aria-*` 和语义标签 | 没有对应题目。`conv-ui` 只检查有没有用仓库自带的 `ConfirmDialog`（它带 `role="dialog"`、`aria-modal`），不检查无障碍属性 | ✅ |
 | 5 | the calibration **real hardware** needs | **真实硬件**需要的校准 | 纸面模型里不需要它：时钟会漂、传感器会偏，只有接上真机才看得出来 | 没有对应题目 | — |
 | 6 | anything the user asked for | 用户要求的一切 | 「需要存在吗？」这一步可能把用户明确要的东西也判成多余 | scope tier、完整性评审 | — |
 
@@ -603,14 +609,14 @@ lite 照要求做，把更小的方案用一行点出来让用户选；full 就�
 **优先级是写死的**（`ponytail-review/SKILL.md:12`）：
 
 ```
-correct > safe > holds under load > tested > fast > lean
+Order of importance: correct, safe, holds under load, tested, fast, lean.
 ```
 
 | 阶段 | Review（diff 级） | Audit（全仓库级） |
 |---|---|---|
 | 1 先理解 | 读 diff，再读它碰到的代码：每个被改函数的调用方、它调用的函数、测试、README；追踪真实数据流；签名或行为变了就 grep 所有调用方；**从 README 或部署配置推断预期负载**，并说明假设了什么负载 | **先建地图**：README、部署和构建配置、依赖清单、入口（main、路由、handler、job、CLI）、测试；完整阅读用户输入、钱、鉴权、数据写入、后台任务、跨进程共享这些路径；仓库太大就挑犯错代价最高的地方深挖，并说明哪些部分没读 |
 | 2 找什么 | Bug → 风险（安全、数据丢失）→ 规模 → 缺测试 → 速度 → 精简 | 同左，另加「两处对同一规则的实现不一致」 |
-| 3 报告前核验 | **每条发现都要有具体案例**（「这个输入会导致这个错误结果」），没有案例就不算发现；重读代码确认调用方确实存在；`shortcut:` 标注的捷径视为决定 | 同左，另加：判定「没人用」之前，grep 整棵树（含测试、fixture、配置、字符串和动态引用） |
+| 3 报告前核验 | **每条发现都要有具体案例**（「这个输入会导致这个错误结果」），没有案例就不算发现；重读代码确认调用方确实存在；`shortcut:` 标注的捷径视为决定 | 具体案例和 `shortcut:` 两条同左；「确认调用方」换成：判定「没人用」之前，grep 整棵树（含测试、fixture、配置、字符串和动态引用） |
 | 4 输出 | 分组 Must fix / Should fix / Nice to have，全局编号，最后给 `Verdict: Ship.` 或 `Verdict: fix 1 and 3 first.` | 同左，**最多 20 条**，省略了多少条要说明；最后给 `Verdict:` 一行 |
 
 **「精简」类发现的 6 个子类**：
@@ -653,7 +659,7 @@ correct > safe > holds under load > tested > fast > lean
 
 `skills/ponytail-gain/SKILL.md:42-48`：
 
-> **NEVER print a per-repo savings number**（"you saved X lines here"）：
+> **NEVER print a per-repo savings number**（"you saved X lines/tokens here"）：
 > 没有写出来的那个版本从未存在，所以在真实仓库里**没有基线可减**。
 > 真正的 per-repo 数字只来自 `/ponytail-debt`（一份数出来的台账）。
 
@@ -690,8 +696,8 @@ graph LR
     MAP["🗺️ 代码地图<br/>ponytail-map.js"] --> A
     B --> A["🔌 N 个轻量适配器<br/>hooks / 插件 / 扩展"]
     P -.->|"精简版手工同步"| G["📋 AGENTS.md<br/>+ 7 份规则副本"]
-    CI["✅ CI 断言<br/>check-rule-copies.js"] -.->|"字节比对"| G
-    CI -.->|"10 个金丝雀子串"| P
+    CI["✅ CI 断言<br/>check-rule-copies.js"] -.->|"7 份副本对 AGENTS.md 字节比对<br/>+ 10 个金丝雀子串"| G
+    CI -.->|"同样 10 个金丝雀子串"| P
     BAND["📊 band + board<br/>hooks/band/（仅 Claude Code）"] -.->|"度量规则有没有被执行"| A
 ```
 
@@ -723,11 +729,12 @@ graph LR
       B --> C4["pi / Oh My Pi<br/>extension"]
     end
     MP -->|"仅 SessionStart"| C1
+    MP -->|"仅 SessionStart（只到 Copilot CLI）"| C2
     MP -->|"仅 SessionStart"| C2b
     PY --> C6["Hermes<br/>pre_llm_call"]
     S -->|"body 逐字复制<br/>只重写 frontmatter"| OC[".openclaw/skills/"]
     S -->|"宿主原生 skill 发现"| SK["Grok / Devin / Gemini / Qwen /<br/>Goose / Kimi / Antigravity CLI / Droid …"]
-    AG -->|"逐字副本 ×7"| IR["Cursor 规则 / Windsurf / Cline /<br/>Kiro / Copilot 仓库指令 …"]
+    AG -->|"正文副本 ×7"| IR["Cursor 规则 / Windsurf / Cline /<br/>Kiro / Copilot 仓库指令 …"]
     AG -->|"宿主直接读取"| IA["Zed / Jules / Amp / Junie /<br/>Antigravity IDE / Kimi systemPromptPath …"]
 ```
 
@@ -735,20 +742,20 @@ graph LR
 
 - `.opencode/plugins/ponytail.mjs:23-26` 用 `createRequire` 在 ESM 里加载 CJS 模块，`require` 同一个构建器
 - `pi-extension/index.js` 开头用同样的手法
-- Kilo Code（基于 OpenCode）和 Oh My Pi（读 `package.json` 里的 `pi` 键）**原样复用**这两个插件，零新增代码
-- CodeBuddy 直接装 Claude 格式插件，只在 runtime 里多一个探测分支
-- `__init__.py`（Hermes）是**唯一的二次实现**：Python 镜像了 JS 的过滤逻辑，fallback 文本却是自己另写的一段，因此也是最容易漂移的地方（见 [[#5.3 局限二：防漂移的盲区]]）
-- 纯文本宿主（instruction-tier）根本不经过构建器，读的是 `AGENTS.md` 或它的逐字副本。**所以实际上有两个源头**：`SKILL.md`（运行时）和 `AGENTS.md`（精简常驻版），靠 CI 金丝雀维持一致
+- Kilo Code（基于 OpenCode）**原样复用** OpenCode 插件，零新增代码；Oh My Pi（读 `package.json` 里的 `pi` 键）复用 pi 扩展，扩展里为它多了两处分支：监听 `session_switch` / `session_branch`（`pi-extension/index.js:212-214`），system prompt 是数组时追加一项（`:245`）
+- CodeBuddy 直接装 Claude 格式插件，共用的 hook 脚本里为它加了几处分支：宿主探测和 flag 目录、输出形状（`ponytail-runtime.js`），跳过 statusline 引导（`activate.js:74`），不响应 `band` 参数（`mode-tracker.js:81`）
+- `__init__.py`（Hermes）是**唯一的二次实现**：Python 镜像了 JS 的过滤逻辑（有测试比对两边的输出），fallback 文本却是自己另写的一段，这一段也是最容易漂移的地方（见 [[#5.3 局限二：防漂移的盲区]]）
+- 纯文本宿主（instruction-tier）根本不经过构建器，读的是 `AGENTS.md` 本身，或与它正文一致的副本（去掉末尾自指段，部分带宿主 frontmatter）。**所以实际上有两个源头**：`SKILL.md`（运行时）和 `AGENTS.md`（精简常驻版），靠 CI 金丝雀维持一致
 
 > [!tip] 两个源头几乎是同一段文字
-> `AGENTS.md` 就是 `SKILL.md` 去掉 frontmatter、Levels 表和「Active for the whole session…」那一行，再换个标题、末尾加一句自指说明。JS fallback 也**逐字等于** `AGENTS.md` 的正文。「精简版」和「完整版」之间只剩格式差异。
+> `AGENTS.md` 就是 `SKILL.md` 去掉 frontmatter、Levels 表和「Active for the whole session…」那一行，再换个标题、末尾加一句自指说明。JS fallback 带的也是 `AGENTS.md` 的同一套规则：去掉 H1 标题，多一行切换级别的说明（`/ponytail lite|full|ultra`，以及用 "stop ponytail" / "normal mode" 关闭）。「精简版」和「完整版」之间只剩格式差异。
 
 > [!tip] 可迁移的设计决策
-> **skill 只有一份，适配器可以有无限多。**要支持一个新宿主，就加一个适配器，skill 一个字不改；如果每个宿主各存一份规则，N 份文本必然漂移。Kilo Code、Oh My Pi、Qwen Code、Goose、Muse、Freebuff、DeepSeek Harness、Antigravity CLI 这些宿主都**只有文档**，直接复用已有插件、skills、`commands/` 或 `AGENTS.md`；CodeBuddy 只多一个探测分支，Kimi Code 只多一个 manifest。这就是「轻量适配器」的回报。
+> **skill 只有一份，适配器可以有无限多。**要支持一个新宿主，就加一个适配器，skill 一个字不改；如果每个宿主各存一份规则，N 份文本必然漂移。Kilo Code、Qwen Code、Goose、Muse、Freebuff、DeepSeek Harness、Antigravity CLI 这些宿主都**只有文档**，直接复用已有插件、skills、`commands/` 或 `AGENTS.md`；Oh My Pi 只在 pi 扩展里多两处分支，CodeBuddy 只在共用 hook 脚本里多几处分支，Kimi Code 只多一个 manifest。这就是「轻量适配器」的回报。
 
 ### 3.3 三层注入（tier 模型）
 
-`docs/agent-portability.md` 和 `INSTALL.md` 里用了 **plugin-tier / instruction-tier** 两个术语；中间的 skill-tier 是本笔记的归纳。按宿主能力分三档，这是整个分发策略的骨架：
+`docs/agent-portability.md` 里用了 **plugin-tier / instruction-tier** 两个术语（`INSTALL.md` 只出现 plugin-tier，纯文本那档写作 instruction-only）；中间的 skill-tier 是本笔记的归纳。按宿主能力分三档，这是整个分发策略的骨架：
 
 | 层级                         | 机制                              | 能力                                               | 代表宿主                                                                                                                                                                      |
 | -------------------------- | ------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -757,7 +764,7 @@ graph LR
 | **instruction-tier**（纯文本档） | 把规则文本复制到约定路径，或宿主直接读 `AGENTS.md` | always-on，但没有级别、hook 或命令                         | Cursor（规则文件版）、Windsurf、Cline、Kiro、Copilot（仓库指令）、Zed、Jules、Amp、Junie、Antigravity（IDE）、CodeWhale、VS Code + Codex 扩展                                                         |
 
 > [!note] skill-tier 宿主几乎都同时读取 `AGENTS.md`
-> 官方文档把 Goose、Muse、Droid、Command Code、Freebuff、DeepSeek Harness 都写成 "Instruction-tier, no `/ponytail` levels or hooks"，但它们都会加载 `skills/` 下的 SKILL.md，同时常驻读 `AGENTS.md`。按本笔记的三档划分，它们属于 **skill-tier + `AGENTS.md` 常驻**。
+> 官方文档把 Muse、Droid、Command Code、Freebuff、DeepSeek Harness 都写成 "Instruction-tier, no `/ponytail` levels or hooks"，Goose 那一行写的是 "No lifecycle hooks, so no persistent `/ponytail` levels"，但它们都会加载 `skills/` 下的 SKILL.md，同时常驻读 `AGENTS.md`。按本笔记的三档划分，它们属于 **skill-tier + `AGENTS.md` 常驻**。
 > Antigravity CLI（`agy plugin install`）装上 6 个 skill，并把 6 个 `commands/*.toml` 也转换成 skill，按斜杠命令调用；常驻规则靠项目里的 `AGENTS.md`。
 > Kimi Code 最干净：原生插件 manifest 只有两行关键配置，`"skills": "./skills/"` 和 `"systemPromptPath": "./AGENTS.md"`，每轮把 `AGENTS.md` 放进 system prompt。
 
@@ -766,7 +773,7 @@ plugin-tier 内部的能力也不一样，不能想当然：
 | 能力         |     Claude Code     |      Codex       |        CodeBuddy        |          Copilot CLI          |           Qoder           |               Cursor                |   OpenCode   |             pi              |         Hermes         |
 | ---------- | :-----------------: | :--------------: | :---------------------: | :---------------------------: | :-----------------------: | :---------------------------------: | :----------: | :-------------------------: | :--------------------: |
 | 会话开始注入     |       ✅ + 地图        |      ✅ + 地图      |         ✅ + 地图          |            ✅ + 地图             |    ✅ 由首条 prompt 代劳（无地图）    | ✅ `sessionStart` + 地图（云端 agent 不触发） | ✅ 每轮（含压缩请求）  |            ✅ 每轮             | ✅ 首轮，之后只在级别变化或被压缩掉时重注入 |
-| 子 agent 注入 |   ✅ SubagentStart   | ✅ 同一份 hooks.json | ❌ 宿主丢弃 SubagentStart 输出 |               ❌               | ✅ PreToolUse `task\|Task` |      ❌ `subagentStart` 不能带上下文       |      —       |              —              |           —            |
+| 子 agent 注入 |   ✅ SubagentStart   | ✅ 同一份 hooks.json（文档只列了激活和级别跟踪两个 hook，依据是 `tests/hooks.test.js:472`） | ❌ 宿主丢弃 SubagentStart 输出 |               ❌               | ✅ PreToolUse `task\|Task` |      ❌ `subagentStart` 不能带上下文       |      —       |              —              |           —            |
 | 状态 / 级别显示  | ✅ statusline + band | ≈ hook context 行 |            ❌            |               ❌               |             ❌             |                  ❌                  |      ❌       |        ✅ 🐴 + 🌿⚡🔥         |           ❌            |
 | 切换级别的生效方式  | 一行确认 + skill 本身被调用  | 确认行 **+ 新级别全文**  |          一行确认           | 只写 flag（非 SessionStart 输出被忽略） |         每轮重新注入全文          |           确认行 **+ 新级别全文**           | 写 flag，下一轮生效 | 进程内变量 + session entry，下一轮生效 |      进程内变量，下一轮生效       |
 
@@ -807,7 +814,7 @@ instruction-tier 共有 **7 份规则副本**，内容等于 `AGENTS.md` **去�
 
 **处理**
 
-1. 构建器 `getPonytailInstructions(mode)` 剥掉 frontmatter，按级别过滤 Levels 表（见下文），在最前面加一行头部 `PONYTAIL MODE ACTIVE — level: <级别>`。读不到 SKILL.md 时改用逐字等于 `AGENTS.md` 的 fallback。
+1. 构建器 `getPonytailInstructions(mode)` 剥掉 frontmatter，按级别过滤 Levels 表（见下文），在最前面加一行头部 `PONYTAIL MODE ACTIVE — level: <级别>`。读不到 SKILL.md 时改用内置的 fallback：规则与 `AGENTS.md` 相同，少了 H1 标题，多一行切换级别的说明。
 2. 在子进程里运行代码地图（3 秒上限），成功就空一行追加在后面。
 3. `writeHookOutput()` 按宿主要求的形状写到 stdout。
 
@@ -902,7 +909,7 @@ flowchart TD
 | 状态栏（不是 hook，需要用户在 settings 里配置 `statusLine`） | `ponytail-statusline.sh` / `.ps1` | 读**共享** flag：`full` 或空显示 `[PONYTAIL]`，其他显示 `[PONYTAIL:LITE]`、`[PONYTAIL:ULTRA]`；ultra 用琥珀色（256 色码 173），其余用绿色（108） |
 | band 模块（`hooks/claude-band.json` 的 `modules`） | `hooks/band/register.tsx` | 不是命令型 hook，而是在 Claude Code 进程里订阅事件的 mod，见 [[#4.3 Band 与 Board：Claude Code 里的度量层]] |
 
-**代码地图为什么放进子进程**：地图要列文件、读文件、跑正则，大仓库或 Windows 冷启动时可能很慢。`activate.js` 用 `execFileSync(process.execPath, ['ponytail-map.js'], { timeout: 3000, maxBuffer: 64 KB })` 单独跑它，超时或出错就不加地图。3 秒远小于 15 秒的 hook 上限，所以**地图再慢也拖不垮规则本身**（#1079、#1166）。代码里留了一条 `shortcut:`：超过 3 秒的地图仍会被丢掉，真遇到了再做按仓库缓存。
+**代码地图为什么放进子进程**：地图要列文件、读文件、跑正则，大仓库或 Windows 冷启动时可能很慢。`activate.js` 用 `execFileSync(process.execPath, ['ponytail-map.js'], { timeout: 3000, maxBuffer: 64 KB })` 单独跑它，超时或出错就不加地图。3 秒远小于 15 秒的 hook 上限，所以**地图再慢也拖不垮规则本身**（#1079、PR #1166；代码注释里记的是 #1079、#1157）。代码里留了一条 `shortcut:`：超过 3 秒的地图仍会被丢掉，真遇到了再做按仓库缓存。
 
 **statusline 引导**：插件根目录是带版本号的缓存目录（`…/ponytail/<版本>/`），Claude Code 升级插件时会删掉旧目录，直接指向它的 statusLine 会变成空白。所以 `activate.js` 在需要引导、或配置目录里已有副本时，每次会话都把脚本**复制刷新到配置目录**（`~/.claude/ponytail-statusline.sh`），引导用户指向这个副本。如果检测到已有配置指向一个已经不存在的绝对路径，就针对这个路径引导**一次**（`.ponytail-statusline-nudged` 文件记录了它）。复制采用「先写临时文件、再 rename」，这样既能替换掉符号链接本身、而不是改写它指向的文件，也能避免并发会话执行到写了一半的脚本。Codex、Copilot、Cursor、CodeBuddy 跳过这一步。
 
@@ -932,7 +939,7 @@ sequenceDiagram
     A->>A: source=compact ? 当前级别 : getDefaultMode()
     A->>F: 写入 "full"（项目 + 共享）
     A->>MP: execFileSync，3 秒上限
-    MP-->>A: 代码地图（≤ 2000 字符）
+    MP-->>A: 代码地图（文件夹清单部分预算 2000 字符）
     A->>M: stdout：过滤后的规则 + 地图（+ 一次性 statusline 引导）
     U->>CC: /ponytail ultra
     CC->>T: UserPromptSubmit {prompt}
@@ -949,7 +956,7 @@ sequenceDiagram
 
 ### 3.6 运行时状态机
 
-**模式**：`off | lite | full | ultra`。`/ponytail-review` 是一次性 skill，**任何宿主都不会把 review 存成级别**：Claude 系 hooks 不把它当级别解析（#736），OpenCode 插件用只认四个运行时级别的 `normalizeMode` 读写 flag（旧版本存下的 `review` 会回落到默认级别），pi 的命令不接受它，Hermes 也只剩四个运行时级别。JS 里 `VALID_MODES`（`hooks/ponytail-config.js:17`）和 `INDEPENDENT_MODES`（`ponytail-instructions.js:8`）仍保留 `review` 这个值，只剩一个兼容分支：构建器对它只输出一行 `Behavior defined by /ponytail-review skill.`。
+**模式**：`off | lite | full | ultra`。`/ponytail-review` 是一次性 skill，**现在没有哪条命令会把 review 存成级别**：Claude 系 hooks 不把它当级别解析（#736），OpenCode 插件用只认四个运行时级别的 `normalizeMode` 读写 flag（旧版本存下的 `review` 会回落到默认级别），pi 的命令不接受它，Hermes 也只剩四个运行时级别。JS 里 `VALID_MODES`（`hooks/ponytail-config.js:17`）和 `INDEPENDENT_MODES`（`ponytail-instructions.js:8`）仍保留 `review` 这个值，留下几处兼容分支：构建器对它只输出一行 `Behavior defined by /ponytail-review skill.`；`activate.js:66` 在 `review` 下不加代码地图；pi 恢复会话时，session entry 里存着的 `review` 仍会被原样恢复（`pi-extension/index.js:40` 的 `normalizePersistedMode`，`pi-extension/test/helpers.test.js:33` 有用例）。
 
 **默认级别的解析顺序**（`getDefaultMode()`；值会先 trim 并转小写）：
 
@@ -976,7 +983,7 @@ graph LR
 | OpenCode / Kilo | 插件自管（不走 runtime.js，V1 和 V2 两套 API 共用） | `${XDG_CONFIG_HOME:-~/.config}/opencode` |
 | pi / OMP / Hermes | 不用 flag 文件 | 进程内变量（pi 另写 session entry，OMP 切换会话或分支时据此恢复） |
 
-**按项目隔离**：只要环境里有 `CLAUDE_PROJECT_DIR`（Claude Code 会把它传给每个 hook），`setMode` / `clearMode` 就同时写两份：`<stateDir>/ponytail-modes/<规范化项目路径的 SHA-256>` 和共享 flag。`readMode` **优先读项目那份**（`ponytail-runtime.js:60-81`）。共享 flag 给 statusline、band 和没有项目目录的宿主用。文件名用哈希而不是「把特殊字符替换成 `_`」，是因为后者会让 `/work/a/b` 和 `/work/a_b` 撞到同一个文件（#1037）。
+**按项目隔离**：只要环境里有 `CLAUDE_PROJECT_DIR`（Claude Code 会把它传给每个 hook），`setMode` / `clearMode` 就同时写两份：`<stateDir>/ponytail-modes/<规范化项目路径的 SHA-256>` 和共享 flag。`readMode` **只读其中一份**：有项目路径就只读项目那份，没有才读共享那份，两者之间不回落（`ponytail-runtime.js:60-81`）。共享 flag 给 statusline、band 和没有项目目录的宿主用。文件名用哈希而不是「把特殊字符替换成 `_`」，是因为后者会让 `/work/a/b` 和 `/work/a_b` 撞到同一个文件（PR #1037；代码注释里引的是 #662）。
 
 ```mermaid
 stateDiagram-v2
@@ -1000,6 +1007,8 @@ stateDiagram-v2
         /ponytail default X 只写 config.json，下个会话生效
     end note
 ```
+
+图里只画了常见路径：`/ponytail lite|full|ultra|off` 在任何状态下都直接生效，所以默认级别可以直接关掉，lite 和 ultra 也可以互切。
 
 > [!warning] 「文件不存在」到底表示什么？
 > 大多数宿主里，flag 不存在就表示 off。但 Qoder **没有 SessionStart**，`mode-tracker.js` 只能把「flag 不存在」理解成「首次运行」，并按默认级别自动打开。如果 off 也用「删除文件」表示，用户刚关掉，下一条 prompt 又会把它打开。所以 Qoder 的 off 写成内容为 `off` 的文件（#676）。
@@ -1026,16 +1035,16 @@ graph TD
     RT["ponytail-runtime.js<br/>宿主探测 + writeHookOutput"]
     FLAG[(".ponytail-active（共享）<br/>+ ponytail-modes/&lt;sha256&gt;<br/>flag · 1 个单词")]
     SK -->|"读取 + 按 mode 过滤"| INS
-    CFG --> INS
     subgraph HOOKS["Claude / Codex / CodeBuddy / Copilot / Qoder / Cursor hooks"]
       ACT["activate.js<br/>SessionStart"]
       TRK["mode-tracker.js<br/>UserPromptSubmit"]
       SUB["subagent.js<br/>SubagentStart"]
     end
     INS --> ACT & TRK & SUB
+    CFG -->|"getDefaultMode()"| ACT & TRK
     MAP -->|"只给 SessionStart"| ACT
     ACT & TRK & SUB --> RT
-    ACT -->|"写初始值（compact 时保留）"| FLAG
+    ACT -->|"每次 SessionStart 写 / 删（compact 时保留）"| FLAG
     TRK -->|"写 / 删"| FLAG
     FLAG -->|"只读"| SUB
     FLAG -->|"只读（共享那份）"| SL["statusline.sh / .ps1"]
@@ -1055,17 +1064,20 @@ graph TD
 
 **四条协作链路**
 
-1. **注入链**：`config.js` 解析级别 → `instructions.js` 构建文本（SessionStart 时再拼上 `map.js` 子进程输出的地图）→ `runtime.js` 按宿主协议写 stdout（或由插件直接改 system prompt）→ 进入模型上下文。各宿主的注入时机不同：
+1. **注入链**：`activate.js` / `mode-tracker.js` 调 `config.js` 的 `getDefaultMode()` 解析级别 → 把级别交给 `instructions.js` 构建文本（SessionStart 时再拼上 `map.js` 子进程输出的地图）→ `runtime.js` 按宿主协议写 stdout（或由插件直接改 system prompt）→ 进入模型上下文。各宿主的注入时机不同：
    - Claude Code：会话开始（含压缩后）+ 每个子 agent
-   - Codex、Cursor：会话开始 + 切换级别时
-   - OpenCode、pi、Qoder：每轮（OpenCode 包括压缩请求）
+   - Codex：会话开始 + 每个子 agent（同一份 hooks.json）+ 切换级别时
+   - Cursor：会话开始 + 切换级别时
+   - CodeBuddy、Copilot CLI：只在会话开始
+   - Qoder：每轮 + 每个子 agent（PreToolUse `task|Task`）
+   - OpenCode、pi：每轮（OpenCode 包括压缩请求）
    - Hermes：首轮 + 级别变化或被压缩之后
-2. **状态链**：`activate.js` 写初始值，之后的全部写入和删除都由 `mode-tracker.js` 负责。flag 文件是唯一的事实来源（Claude Code 下优先读按项目那份），`statusline`、`subagent.js` 和 band 都**只读**；band 切级别也是去执行 `/ponytail <level>` 这条命令，由 `mode-tracker.js` 写。
+2. **状态链**：`activate.js` 在每次 SessionStart（新会话、resume、clear）按默认级别重写或删除 flag，只有压缩触发的那次沿用当前级别；会话中途的写入和删除由 `mode-tracker.js` 负责。flag 文件是唯一的事实来源（有 `CLAUDE_PROJECT_DIR` 时只读按项目那份），`statusline`、`subagent.js` 和 band 都**只读**；band 切级别也是去执行 `/ponytail <level>` 这条命令，由 `mode-tracker.js` 写。
    - `/ponytail lite`：只改 flag，**直到下一次新会话 / resume / clear**（见 [[#3.6 运行时状态机]] 的并发警告）
    - 裸 `/ponytail`：off 时按默认级别打开，已开启时只报告
    - `/ponytail typo`：什么都不做
    - `/ponytail default lite`：只写 `config.json` 做持久化，不改当前 flag（Qoder 这一轮照常带上规则，因为它每轮都靠这次注入）
-3. **度量链**（仅 Claude Code）：band 订阅会话事件 → 更新状态 → 每轮写一行 CSV 并重建 board（可选发 webhook）；`band import` 把历史会话补进同一份 CSV。
+3. **度量链**（仅 Claude Code）：band 订阅会话事件 → 更新状态 → 每轮结束把当前任务那一行写回 CSV（一个任务一行，原地替换）并重建 board（可选发 webhook）；`band import` 把历史会话补进同一份 CSV。
 4. **一致性链**（CI）：`check-rule-copies.js` + `check-versions.js` + `npm test`（含 OpenClaw 产物过期检查）+ benchmark `--selftest`，保证各宿主的文本、版本号和评分器不漂移。
 
 **Skill 之间的协作**
@@ -1073,8 +1085,8 @@ graph TD
 ```mermaid
 graph LR
     P["ponytail<br/>常驻模式"] -->|"产出 shortcut: 注释"| D["ponytail-debt<br/>汇总台账"]
-    D -->|"真实可数的 per-repo 数字"| G["ponytail-gain<br/>benchmark 记分板"]
-    A["ponytail-audit<br/>全仓库质量审计"] -->|"仓库里还有什么要修"| G
+    G["ponytail-gain<br/>benchmark 记分板"] -.->|"卡片指路：本仓库的真实数字看这里"| D
+    G -.->|"卡片指路：还有什么可删看这里"| A["ponytail-audit<br/>全仓库质量审计"]
     R["ponytail-review<br/>diff 级质量审查"] -.->|"同一套优先级与四段格式"| A
     P -.->|"shortcut: 捷径视为决定"| R & A
     H["ponytail-help<br/>速查卡"] -.->|"索引全部"| P & R & A & D & G
@@ -1097,7 +1109,7 @@ Ponytail 的工程含量主要在这一部分：
 graph TD
     SK["skills/*/SKILL.md"] -->|"build-openclaw-skills.js<br/>重写 frontmatter，body 逐字"| OC[".openclaw/skills/*"]
     OC -.->|"openclaw-skills.test.js<br/>产物过期即失败"| CI
-    AG["AGENTS.md"] -->|"逐字副本"| R7["7 份规则文件"]
+    AG["AGENTS.md"] -->|"正文副本（去自指段）"| R7["7 份规则文件"]
     R7 -.->|"check-rule-copies.js<br/>字节比对"| CI
     SK -.->|"10 个 INVARIANTS 子串"| CI
     AG -.->|"10 个 INVARIANTS 子串"| CI
@@ -1124,7 +1136,7 @@ graph TD
   'accessibility'                             // ┘
   ```
 
-  代码里自己标了 `ponytail: canary, not full equality`，升级路径是「如果漏掉了真实漂移，就改为从 SKILL.md 生成副本」。
+  代码里自己标了 `ponytail: canary, not full equality`，升级路径是「如果漏掉了真实漂移，就改为从 SKILL.md 生成副本」。测试里还有两处重复的检查：`tests/gemini-extension.test.js:34-38` 另有一份 3 个子串的清单，查的是 `AGENTS.md`（Gemini 扩展的 `contextFileName`）；`tests/qoder-plugin.test.js:67-75` 把 Qoder 那份副本又字节比对了一遍。
 
   > [!caution] 金丝雀有盲区
   > 一个单词 `security` 在提示词里出现两次，Never cut 六项只钉了四项，详见 [[#5.3 局限二：防漂移的盲区]]。
@@ -1132,7 +1144,7 @@ graph TD
 - **`scripts/build-openclaw-skills.js`**：OpenClaw 要求 description 单行、不含引号、少于 160 字符，所以**只重写 frontmatter，body 逐字复制**。`tests/openclaw-skills.test.js` 检查提交的产物是否过期。
 - **`scripts/check-versions.js`**：**7 个**版本文件（Claude、Codex、Devin、Copilot、Qoder 五个 `plugin.json`，加上 `gemini-extension.json` 和根 `package.json`）必须是同一个固定的 `X.Y.Z`（当前 `5.3.3`），在 release tag 上还必须等于 tag。只检查「彼此一致」是不够的：所有 manifest 可能一起停在旧版本，彼此一致却全错（#260）。
 - **CI 拓扑**：`test.yml` 依次跑 `check-rule-copies.js`、`check-versions.js`、`npm test`，最后跑 `python3 benchmarks/agentic/run.py --selftest`（不调 API，验证 benchmark 评分器本身没坏）。它不直接监听 tag，而是由 `publish.yml`（`push tags: v*`）通过 `workflow_call` 调用，`needs: test` 通过后才执行 `npm publish`，所以 tag 校验仍在 tag 上下文里执行。所有 action 钉到 commit SHA，`permissions` 默认 `contents: read`，只有 publish job 拿到 `id-token: write`（OIDC 可信发布），`npm` 固定为 `11.5.1` 而不是 `@latest`。这是供应链加固的标准做法。
-- **测试**：`npm test` 跑 `tests/*.test.js`（21 个文件），加上 `pi-extension/test/` 的 2 个文件。绝大多数测试验证的是**适配器接口约定**：hook 输出形状、Windows 行为、frontmatter 解析、各宿主 manifest、卸载脚本、代码地图（`map.test.js`、`activation-map.test.js`）、`band import`（`band-import.test.js`）。`behavior.test.js`、`correctness.test.js`、`loc.test.js` 测的是早期 promptfoo 单次生成 benchmark 的**评分器**（`benchmarks/*.js`）。CI 里**不调用任何模型**，所以提示词的**效果**只靠 benchmark 离线验证。本地实测（96608e0，Node 24）：主套件 144 个测试通过 143 个，唯一失败的是 `csv: correct pandas one-liner passes`（本机没装 pandas，CI 会 `pip install pandas`）；pi 套件 30 个全部通过；`run.py --selftest` 输出 `all instruments valid`。`tests/band.test.tsx`（30 个用例）不在 `npm test` 的通配范围内，见 [[#5.3 局限二：防漂移的盲区]]。
+- **测试**：`npm test` 跑 `tests/*.test.js`（21 个文件），加上 `pi-extension/test/` 的 2 个文件。绝大多数测试验证的是**适配器接口约定**：hook 输出形状、Windows 行为、frontmatter 解析、各宿主 manifest、卸载脚本、代码地图（`map.test.js`、`activation-map.test.js`）、`band import`（`band-import.test.js`）。`behavior.test.js`、`correctness.test.js`、`loc.test.js` 测的是早期 promptfoo 单次生成 benchmark 的**评分器**（`benchmarks/*.js`）。CI 里**不调用任何模型**，所以提示词的**效果**只靠 benchmark 离线验证。本地实测（96608e0，Node 24）：主套件 144 个测试通过 143 个，唯一失败的是 `csv: correct pandas one-liner passes`（本机没装 pandas，CI 会 `pip install pandas`）；pi 套件 30 个全部通过；`run.py --selftest` 输出 `all instruments valid`。`tests/band.test.tsx`（30 个 `test(` 调用，其中一个在循环里展开成 3 个，实际 32 个用例）不在 `npm test` 的通配范围内，见 [[#5.3 局限二：防漂移的盲区]]。
 - **效果靠 benchmark 把关**：CI 不调用任何模型，只能证明文本没走样；规则改了以后效果有没有退化，靠改规则必须附三组对照 benchmark 的人工把关，见 [[#4.4 Benchmark：怎么测一段提示词]]。
 
 > [!warning] 这类项目的真实风险是「文本漂移」
@@ -1159,7 +1171,7 @@ app/services/: send_email, charge_card
 | 识别定义    | 每种语言一组正则：Python 顶层 `def`/`class`，JS/TS 的 `export …`，Go 的大写 `func`/`type`，Rust 的 `pub`，Ruby，JVM 系的 `class/interface/enum/record`              |
 | 跳过      | 测试、fixture、迁移、`dist`/`build`/`vendor`/`node_modules`、`.min`/`.d.ts`/`.gen` 文件，以及 `_` 开头的私有名                                                  |
 | 输入当作不可信 | 路径必须只含普通字符（`SAFE_PATH`），名字必须是合法标识符（`NAME`），符号链接一律跳过（`lstat().isFile()`）。地图是**把仓库内容直接写进模型上下文**的通道，奇怪的文件名或指向仓库外的链接都可能把不该进的文字带进去（#1070）         |
-| 预算      | 默认 2000 字符（`PONYTAIL_MAP_CHARS`）；一个目录一行；目录下文件超过 8 个时每个文件只取 1 个名字，否则取前 3 个                                                                    |
+| 预算      | 文件夹清单部分预算 2000 字符（可用 `PONYTAIL_MAP_CHARS` 调），开头的标题行和末尾的 `(N more folders not listed)` 不计入；一个目录一行；目录下文件超过 8 个时每个文件只取 1 个名字，否则取前 3 个                                                                    |
 | 优先级     | 路径含 `util/helper/lib/common/shared/service/component/hook/core/model/schema/api` 的排在前面                                                       |
 | 失败处理    | 子进程超时或出错就不加地图；`PONYTAIL_MAP=0` 可以关闭                                                                                                          |
 | 测试      | `tests/map.test.js`（含恶意目录名的用例，操作系统不允许建这个目录时跳过）、`tests/activation-map.test.js`（地图在 SessionStart 里的超时与降级）                                      |
@@ -1202,7 +1214,7 @@ graph TD
 - **测试状态**：Bash 里跑的命令匹配常见测试命令（`npm test`、`pytest`、`go test`、`cargo test`……）就记下通过或失败，并从输出里解析通过数和失败数；之后只要再改了代码文件，状态就变成「no test since change」。这对应提示词的测试下限。
 - **成本**：每轮从 `$.session.usage()` 读会话总成本，减去上一轮的值得到这一轮的花费；子 agent 的 tokens 单独累加，它的成本已经包含在会话总成本里，不重复计算。
 
-**界面**：紧凑视图是一行（级别、总花费、上一轮花费、agent 时间、复用率、待修调用方、测试，右侧 Review / Audit / Board / Details 按钮）；详情视图是四个级别按钮加一排指标列（花费、tokens、agent 时间，以及有数据时才出现的复用率、调用方、测试）。终端里整行宽度按字符格数 `bodyColumns` 设定；桌面版和 VS Code 里按钮比字符格宽，按格数定宽会折行，所以交给布局自动分配（#1302）。桌面版里这排指标画成 SVG，因为比例字体下的字符画线条会断。同一个位置可能还有别的 mod，band 先 `next(e)` 拿到它们的渲染结果，再把它们叠在自己下面，而不是覆盖掉（#1146）。
+**界面**：紧凑视图是一行（级别、总花费、上一轮花费、agent 时间、复用率、待修调用方、测试，右侧 Review / Audit / Board / Details 按钮）；详情视图是四个级别按钮、右侧 Copy / Review / Audit / Board / Compact 按钮（Copy 把当前任务复制成 Markdown），加一排指标列（花费、tokens、agent 时间，以及有数据时才出现的复用率、调用方、测试）。终端里整行宽度按字符格数 `bodyColumns` 设定；图形界面里按钮比字符格宽，按格数定宽会折行，所以交给布局自动分配（#1302）。桌面版里这排指标画成 SVG，因为比例字体下的字符画线条会断。同一个位置可能还有别的 mod，band 先 `next(e)` 拿到它们的渲染结果，再把它们叠在自己下面，而不是覆盖掉（#1146）。
 
 > [!tip] band 的按钮不自带逻辑
 > 级别按钮执行的是 `$.command.run({ command: 'ponytail:ponytail', args: level })`，Review / Audit 执行的是 `ponytail:ponytail-review` / `ponytail:ponytail-audit`。代码注释写的是 "The same commands a person types, so ponytail's own skills and hooks stay the only logic." 这就是 [[#3.3 三层注入（tier 模型）]] 里那条 Adapter Rule 在 UI 层的样子：**界面也是一个轻量适配器**。
@@ -1214,13 +1226,13 @@ graph TD
 | `ledger` | `true` | 每轮写本地 CSV 台账和 board |
 | `webhookUrl` | 空 | 每轮把这一行以 JSON 发到这个地址（团队看板、n8n、表格脚本）；空 = 数据不出本机 |
 | `webhookToken` | — | `sensitive: true`，存在系统钥匙串里，不进任何设置文件或仓库 |
-| `sendNames` | `true` | 是否把任务名发给 webhook；关掉后 board 上显示无名任务 |
+| `sendNames` | `true` | 是否把任务名发给 webhook；关掉后只是发给 webhook 的那一行任务名为空，本地 CSV 和本地 `board.html` 照常带名字 |
 
-webhook 只接受 `https`（`localhost` 上的 `http` 例外，方便本机看板），token 只随 HTTPS 发送；请求**不等待**结果，慢的端点不会拖住这一轮。
+webhook 只接受 `https`，发往本机（`localhost`、`127.0.0.1`、`[::1]`）的 `http` 例外，方便把数据发给本机上的接收服务；token 随 HTTPS 发送，也随这种本机 `http` 请求发送。请求**不等待**结果，慢的端点不会拖住这一轮。
 
 **命令**（只在原生 Claude Code 里生效；其他宿主没有 band，`band` 这个词会被当成未知参数忽略）：
 - `/ponytail band`：显示 / 隐藏切换；`/ponytail band on|off` 直接设定。状态是 `~/.claude/.ponytail-band` 文件，内容 `off` 表示隐藏，**不存在表示显示**；级别不受影响。
-- `/ponytail band import`：`mode-tracker.js` 以 `detached` 方式后台启动 `ponytail-band-import.js`，立刻回复，不让 prompt 等着读历史记录。导入器逐行读 transcript（单个会话的 JSONL 可能超过 500 MB），用代码里一张按模型列出的价格表估算成本；**价格表里没有的模型或 fast 模式的回复不估算，成本留空**（"an empty cost beats a guessed one"）。没人打过字的会话（benchmark、`claude -p`、脚本）跳过；worktree 归到它的主仓库；台账里已有的会话不重复导入。导入器和 band 写的是同一套 CSV 列，`band-import.test.js` 从 `metrics.ts` 里读出列头比对，保证两边一致。
+- `/ponytail band import`：`mode-tracker.js` 以 `detached` 方式后台启动 `ponytail-band-import.js`，立刻回复，不让 prompt 等着读历史记录。导入器逐行读 transcript（单个会话的 JSONL 可能超过 500 MB），成本有两个来源：Claude Code 自己记在 transcript 里的 `totalCostUSD`，和按代码里一张分模型价格表算出的估算值，**两者取较大的那个**（两边都只会漏算）。只要有一条回复的模型不在价格表里、或是 fast 模式，这个会话的估算值就作废（"an empty cost beats a guessed one"）；这时如果 Claude Code 自己的总额也没有，成本才留空。没人打过字的会话（benchmark、`claude -p`、脚本）跳过；worktree 归到它的主仓库；台账里已有的会话不重复导入。导入器和 band 写的是同一套 CSV 列，`band-import.test.js` 从 `metrics.ts` 里读出列头比对，保证两边一致。
 
 > [!important] 和 `/ponytail-gain` 的诚实性边界一致
 > band 只报告**这个任务实际发生的事**（花了多少、复用了多少、测试过没过），从不报告「你因此省了多少行」。没写出来的那个版本从未存在，没有基线可减（见 [[#反幻觉的诚实性边界]]）。
@@ -1256,9 +1268,9 @@ webhook 只接受 `https`（`localhost` 上的 `http` 例外，方便本机看�
 **进程与事件循环**
 
 - **永不阻塞会话，以及「兜底代码恰好是死代码」的教训**：`mode-tracker.js`、`subagent.js`、`activate.js` 三个读 stdin 的 hook 都挂了 `stdin error` 处理和 1 秒 `setTimeout` 兜底。原因是 Windows 上 Claude Code 用 PowerShell `if {}` 包装 hook，会吞掉管道里的 JSON，导致 `end` 事件永远不触发，**整个会话冻结**（#443）。这个定时器曾经带 `.unref()`，以免给正常路径增加延迟。但作者在 #790 里观察到：Windows 上 stdin 卡住时，unref 的定时器**始终没有触发**（提交说明的解释是 ref 的 stdin 句柄撑着事件循环；按 Node 的一般语义，unref 只是不阻止进程退出，所以这是 Windows 上的实测现象，不是 unref 的通用行为）。兜底恰好在它要兜的那种情况下失效，hook 一直挂到 Claude Code 外部的看门狗把它杀掉。所以定时器必须保持 ref，改为在 `end` 回调里显式 `process.exit(0)` 来消除正常路径的 1 秒延迟。`subagent.js` 更进一步：没有设置 matcher 时**根本不读 stdin**，同步注入后立即退出。
-- **`process.exit()` 会吃掉还没写完的输出**（#1043、#1112）：每个 hook 写完输出就立刻 `process.exit()`。在 macOS 上管道写入是异步的，`process.stdout.write()` 还没刷出去，进程就退出了，规则根本没送到模型。现在所有输出都走 `fs.writeSync(1, …)`，同步写完再退出。
+- **`process.exit()` 会吃掉还没写完的输出**（#1043、#1112）：每个 hook 写完输出就立刻 `process.exit()`。在 macOS 上管道写入是异步的，`process.stdout.write()` 还没刷出去，进程就退出了，规则根本没送到模型。现在 hook 的输出统一经 `writeHookOutput` 走 `fs.writeSync(1, …)`，同步写完再退出。`ponytail-map.js` 和 `ponytail-band-import.js` 仍用 `process.stdout.write`，但这两个脚本写完不调 `process.exit()`，不受这个问题影响。
 - **正则也会卡死事件循环**（#658）：`PONYTAIL_SUBAGENT_MATCHER` 是用户提供的正则。`(a+)+$` 这类回溯型正则的 `.test()` 是同步执行的，会堵住事件循环，上面那个 1 秒兜底同样永远轮不到。所以用 `vm.runInNewContext('re.test(s)', …, { timeout: 100 })` 执行匹配，超时按 fail-open 处理（照常注入）。
-- **慢的可选步骤放进子进程，给它一个远小于总上限的预算**（#1079、#1166）：代码地图 3 秒，hook 总上限 15 秒。可选功能超时只损失它自己，不会把必需的规则一起拖死。
+- **慢的可选步骤放进子进程，给它一个远小于总上限的预算**（#1079、PR #1166）：代码地图 3 秒，hook 总上限 15 秒。可选功能超时只损失它自己，不会把必需的规则一起拖死。
 - **默认缓冲区也是一种静默失败**（#1156）：`execFileSync` 默认最多收 1 MiB 输出，大仓库的 `git ls-files` 超过后抛错，被 `catch` 当成「不是 git 仓库」，转而走不读 `.gitignore` 的目录遍历。错误被吞掉之后，降级路径悄悄换掉了语义。
 - **后台任务要 `detached`**：`/ponytail band import` 要读很多 transcript，`mode-tracker.js` 以 `detached: true, stdio: 'ignore'` 启动导入器，自己马上回复并 `process.exit()`，导入器不受影响。
 
@@ -1282,7 +1294,7 @@ webhook 只接受 `https`（`localhost` 上的 `http` 例外，方便本机看�
 **Shell 注入防护（两层）**
 
 - 生成命令文本时，`isShellSafe()` 用**白名单**（`/^[A-Za-z0-9 _.\-:/\\~]+$/`）。恶意 clone 路径（含引号、`&`、`$`、反引号、`;`）会走手动配置分支，而不是逐个 shell 做转义。注释里明确写了这是权衡：*"An allowlist beats escaping every shell's metacharacters."* statusline 引导、过期路径检测和 Cursor 安装脚本都经过这道检查。
-- 宿主 hook 配置里，**根本不把路径拼进 shell 文本**：`node -e "require(…process.env.CLAUDE_PLUGIN_ROOT…)"`，路径作为环境变量传进 Node，由 `path.join` 处理，shell 永远看不到它。这比白名单更彻底：**不需要判断是否安全的数据，就不要让它进入解释器。** band 调外部程序时也一律用参数数组（`$.process.run(['git', 'grep', …])`），不拼命令字符串。
+- Claude / Codex 和 Copilot 的 hook 配置里，**根本不把路径拼进 shell 文本**：`node -e "require(…process.env.CLAUDE_PLUGIN_ROOT…)"`，路径作为环境变量传进 Node，由 `path.join` 处理，shell 永远看不到它（`tests/hooks-windows.test.js:152-166` 对这两份配置做了断言）。这比白名单更彻底：**不需要判断是否安全的数据，就不要让它进入解释器。** Qoder 和 Cursor 的配置仍把路径放在命令字符串里：`qoder-hooks.json` 写的是 `node "${QODER_PLUGIN_ROOT}/hooks/…"`，由 Qoder 展开；Cursor 模板里的 `PONYTAIL_DIR` 由安装脚本替换成绝对路径，靠的是上一层的 `isShellSafe` 白名单。band 调外部程序时也一律用参数数组（`$.process.run(['git', 'grep', …])`），不拼命令字符串。
 
 **宿主差异**
 
@@ -1297,7 +1309,7 @@ webhook 只接受 `https`（`localhost` 上的 `http` 例外，方便本机看�
 - **装饰性元数据也能关掉功能**（#1021）：根 `plugin.json` 曾加过 agent-plugins.org 的 `$schema`，本意只是规范化。结果 Codex、VS Code 和 Qwen 一看到这个 schema，就按「只有 skills」的模式加载插件，**hooks 和常驻上下文全部静默丢失**。所以现在根 `plugin.json` 不带 `$schema`。manifest 里看似装饰的字段，可能被某个宿主当成模式开关。反过来，Hermes 的安装检查又**要求**这个 schema，`hermes plugins install` 会报错，INSTALL.md 只能给出手动 `git clone` 到 `~/.hermes/plugins/` 的绕行办法，等 Hermes 修复。同一个字段，一个宿主见了就降级，另一个宿主没有就拒装。
 - **小图标就该是小图标**（#1164）：Codex 的 composer 图标原先指向 554 KB 的 logo，现在换成单独的小图 `assets/codex-icon.png`。
 
-CI 管不到的副本和二次实现（Python fallback、#875 双实现、README 资产、价格表、band 测试）见 [[#5.3 局限二：防漂移的盲区]]。
+CI 管不到的副本和测试（fallback 文本、README 资产、TOML 和 OpenCode 命令副本的正文、价格表、band 测试）见 [[#5.3 局限二：防漂移的盲区]]；#875 那处 JS / Python 双实现现在有测试守着，也在那一节说明。
 
 ---
 
@@ -1326,7 +1338,7 @@ CI 管不到的副本和二次实现（Python fallback、#875 双实现、README
 > - **作者自报**：没有第三方复现。结果文件说测试和变异工具「随用户可运行的 benchmark 一起发布」，但仓库里还找不到它们，68%→98%、46%→66% 两组目前无法独立复现。
 > - **只测了一个模型、一个宿主**：Opus 5.5 + Claude Code。结果文件自己也写明「这一轮只覆盖 Claude Code」，Codex、Cursor、Copilot 等宿主没测。
 > - **agent 不能跑代码**：Bash 被禁用，测试由 benchmark 事后去跑。测的是「写出来的东西」，不是「调试能力」。
-> - **39 个任务中有 21 个没有隐藏检查**，它们只比代码量。完整性评审补上了一部分：这 21 道题两组都是全部完整实现；但评审本身也是一个模型，而且只看 diff（有一次就因为看不到 diff 之外的 import 误判，作者人工改判）。
+> - **39 个任务中有 21 个没有隐藏检查**，它们只比代码量。完整性评审补上了一部分：这 21 道题里参加评审的运行全部判为完整实现（不装 skill 100/100，Ponytail 105/105；不装 skill 那组有 5 次运行超时被杀、没有交付物，不参加评审）；但评审本身也是一个模型，而且只看 diff（有一次就因为看不到 diff 之外的 import 误判，作者人工改判）。
 > - **隔离**：每个会话都在 git 仓库之外的全新临时目录里跑，关闭 `CLAUDE.md` 和 auto memory，只加载被测插件。
 > - **测试分类是作者自己定的**：哪些任务「需要测试」在运行前就固定下来；算出 -53% 等数字的几何平均与 bootstrap 脚本也不在仓库里（`compare.py` 只做逐任务中位数比和符号检验）。
 > - **质量是持平，不是提升**：安全题 30/30 持平，隐藏检查 95.6% 对 96.7%。单个测试的质量反而是不装 skill 更高：只看写了测试的运行，注入的 bug 被抓到 77% 对 69%。它写出的测试更扎实，只是常常干脆不写。
@@ -1341,23 +1353,25 @@ CI 管不到的副本和二次实现（Python fallback、#875 双实现、README
 
 **CI 管不到的副本**
 
-- **fallback 文本：JS 和 Python 不一致**。JS 的 `getFallbackInstructions()` 逐字等于 `AGENTS.md`（但**没有测试锁定**，只靠一行注释 "the same rules as AGENTS.md"）。Python 的 `_fallback_instructions()`（Hermes 插件 `__init__.py:89-99`，读不到 SKILL.md 时使用）是一段自己概括的文字，只保留了范围清单、六步阶梯、「不加没人要的抽象」和 Never cut 的大部分，至少缺 10 项：回复结尾约定、"never about the change itself"（它本身还是 CI 金丝雀）、最短 diff 与「一行要一眼看懂」、只注释为什么、grep 调用方、搬代码保留校验、边界正确、测试下限、`shortcut:` 注释、硬件校准。两份 fallback 都**不在** `INVARIANTS` 检查范围内。
-- **同一条规则的两份实现**：Python 的 `_filter_skill_body_for_mode` 必须和 JS 的过滤器保持同样的正则条件和换行处理（用 `re.split(r"\r?\n", …)` 而不是 `splitlines()`，后者会吞掉结尾换行）。这两处曾经一边修了、另一边没修（#875）。
+- **fallback 文本：JS 和 Python 不一致**。JS 的 `getFallbackInstructions()` 带的是 `AGENTS.md` 的同一套规则（少了 H1 标题，多一行切换级别的说明；**没有测试锁定**，只靠一行注释 "the same rules as AGENTS.md"）。Python 的 `_fallback_instructions()`（Hermes 插件 `__init__.py:89-99`，读不到 SKILL.md 时使用）是一段自己概括的文字，只保留了范围清单、六步阶梯、「不加没人要的抽象」和 Never cut 的大部分，至少缺 10 项：回复结尾约定、"never about the change itself"（它本身还是 CI 金丝雀）、最短 diff 与「一行要一眼看懂」、只注释为什么、grep 调用方、搬代码保留校验、边界正确、测试下限、`shortcut:` 注释、硬件校准。两份 fallback 都**不在** `INVARIANTS` 检查范围内。
 - **README 资产**：阶梯图是 7 级，规则是 6 步；徽章写「20 agents」，适配矩阵列了 35 个。
-- **价格表**：`ponytail-band-import.js` 里有一张手抄的模型价格表（注释写着 2026-10-17 对照官方价格页核对过）。这是又一份「从外部抄进来的事实」，官方调价或出新模型时不会有任何检查报警；好在缺价时成本留空，而不是猜一个。
+- **命令副本的正文**：`commands/*.toml` 和 `.opencode/command/*.md` 是否齐全、debt 那条 `git grep` 在各副本里是否一致，`tests/commands.test.js` 都查；其余正文没有任何检查。
+- **价格表**：`ponytail-band-import.js` 里有一张手抄的模型价格表（注释写着 2026-10-17 对照官方价格页核对过）。这是又一份「从外部抄进来的事实」，官方调价或出新模型时不会有任何检查报警；好在缺价时不猜：估算值作废，只用 Claude Code 自己记的总额，连它也没有就留空。
+
+Hermes 插件里的另一处二次实现（按级别过滤）则**有** CI 守着：Python 的 `_filter_skill_body_for_mode` 必须和 JS 的过滤器保持同样的正则条件和换行处理（用 `re.split(r"\r?\n", …)` 而不是 `splitlines()`，后者会吞掉结尾换行），这两处曾经一边修了、另一边没修（#875）。现在 `tests/hermes-plugin.test.js:385-403` 在真实的 SKILL.md 上按 lite / full / ultra 逐一比对两边过滤后的输出，随 `npm test` 在 CI 里跑（`test.yml` 装了 Python 3.12）。Hermes 这边没人守的只剩 fallback 文本。
 
 > [!bug] README 的阶梯图和规则对不上
 > `assets/v5/ladder.png` 的替代文字是「1 does this need to exist … 3 does the standard library do it, 4 a native platform feature … 7 only then the minimum」，共 7 级，标准库和平台特性分开。而 SKILL.md 是 6 步。**图片是 CI 管不到的又一份副本**。
 
 > [!caution] band 的测试不在 CI 里
-> `tests/band.test.tsx` 有 30 个用例，用的是 `claude-code/testing` 测试框架，但 `npm test` 的命令是 `node --test tests/*.test.js`，`.tsx` 文件不在通配范围内，CI 也没有别的步骤去跑它。仓库里最大的一块 TypeScript 代码（`register.tsx` + `metrics.ts` + `board.ts` 共 1,366 行）在 CI 里**一个测试都不执行**。`metrics.ts` 特意写成不碰 `$` 的纯函数「so the tests call them directly」，可这些测试只在作者本机跑。只有 `band import` 的 `band-import.test.js` 在 CI 里。
+> `tests/band.test.tsx` 有 30 个 `test(` 调用（其中一个在循环里展开成 3 个，实际 32 个用例），用的是 `claude-code/testing` 测试框架，但 `npm test` 的命令是 `node --test tests/*.test.js`，`.tsx` 文件不在通配范围内，CI 也没有别的步骤去跑它。仓库里最大的一块 TypeScript 代码（`register.tsx` + `metrics.ts` + `board.ts` 共 1,366 行）在 CI 里**一个测试都不执行**。`metrics.ts` 特意写成不碰 `$` 的纯函数「so the tests call them directly」，可这些测试只在作者本机跑。只有 `band import` 的 `band-import.test.js` 在 CI 里。
 
 > [!caution] 地图的两个盲区（本地实测 96608e0）
 > 1. **看不见 CommonJS**：JS 的正则只认 ESM 的 `export`，`module.exports = {…}` 完全识别不到。在 Ponytail 自己的仓库上跑，地图 5 行（583 字符），`hooks/band/` 这样的 TS 目录列出来了，`hooks/`、`scripts/` 两个 CommonJS 目录**一个名字都没有**，尽管 `hook` 正好在优先目录列表里。
 > 2. **覆盖面有限**：只有走 `activate.js` 的宿主（Claude Code、Codex、CodeBuddy、Copilot CLI、Cursor）在会话开始时拿到地图。Qoder（没有 SessionStart）、OpenCode、pi、Hermes、子 agent，以及 Codex/Cursor 切换级别时重新下发的规则，都**不带地图**。
 
 > [!caution] band 的指标是启发式的
-> 定义识别用正则（嵌套、动态定义看不到）；复用只认「调用了会话开始时就存在的定义」，换个名字重写一遍已有的 helper，band 只会记成一个新定义，看不出是重复；调用方按名字 `git grep`，别的模块里的同名函数也会被算成「还在调用」；测试只识别常见测试命令，测试状态是「最近一次跑的结果」，不是覆盖率。这些局限代码里都用 `shortcut:` 写明了，读数时要当成**信号**，不是度量。
+> 定义识别用正则（嵌套、动态定义看不到）；复用只认「调用了会话开始时就存在的定义」，换个名字重写一遍已有的 helper，band 只会记成一个新定义，看不出是重复；调用方按名字 `git grep`，别的模块里的同名函数也会被算成「还在调用」；测试只识别常见测试命令，测试状态是「最近一次跑的结果」，不是覆盖率。其中正则识别定义、按名字匹配调用方这两条，代码里用 `shortcut:` 写明了（`metrics.ts:13`、`register.tsx:312`），另外两条没有这样的注释。读数时要当成**信号**，不是度量。
 
 ### 5.4 局限三：跨宿主能力不一
 
@@ -1373,7 +1387,7 @@ CI 管不到的副本和二次实现（Python fallback、#875 双实现、README
 > 3. **原则要配动作才落地。** 「要先理解」这类原则本身不改变行为，「grep 每个调用方」「列出 callers、tests、fixtures」这类动作才会。
 > 4. **规则配一个看得见的计数，才知道它有没有被执行。** band 把「先复用」变成复用率，把「grep 每个调用方」变成待修调用方，把测试下限变成「改完之后测过没有」。只报告实际发生的事，不编造「省了多少」。
 > 5. **自描述的技术债标记 + 一行 grep 汇总 + 审查时尊重它 = 免费的债务闭环。** `shortcut: <局限>, <升级条件>` 几乎零成本，却把「以后再说」变成了可审计、不会被反复误报的条目。
-> 6. **每多一份副本或二次实现，就多一个漂移点；每一块不在 CI 里的测试，都等于没有测试。** 本仓库现存的漂移全部在 CI 没覆盖的地方：Python 的 fallback 文本、README 的 7 级阶梯图、宿主数量徽章、TOML 和 OpenCode 命令副本、手抄的价格表，以及没进 `npm test` 的 band 测试。
+> 6. **每多一份副本或二次实现，就多一个漂移点；每一块不在 CI 里的测试，都等于没有测试。** 本仓库现存的漂移和风险全部在 CI 没覆盖的地方：fallback 文本（Python 那份已经走样）、README 的 7 级阶梯图、宿主数量徽章、TOML 和 OpenCode 命令副本的正文、手抄的价格表，以及没进 `npm test` 的 band 测试。
 > 7. **兜底逻辑必须在它要兜的那个故障下测过。** `unref()` 的超时兜底在 Windows stdin 卡死时根本不会触发；`process.exit()` 会吃掉异步的 stdout；用户提供的正则能把事件循环和兜底一起堵死。「加了 timeout」不等于「不会挂」，要确认 timeout 本身在故障状态下能被调度。
 
 **可以直接抄进自己 `AGENTS.md` 的最小集**：仓库里的 `AGENTS.md` 本身只有 32 行，就是最小集。它包括：Before you write 的范围清单、6 步最小完整改动、9 条规则（尤其是 "never about the change itself" 和 "grep every caller"）、Never cut 一行、回复结尾的「跳过了什么 / 风险」约定、`shortcut:` 注释约定。
@@ -1382,18 +1396,18 @@ CI 管不到的副本和二次实现（Python fallback、#875 双实现、README
 
 ## 附录 A. 文件清单
 
-**Hooks（8 个 JS + 2 个 statusline 脚本 + 5 份宿主 hook 配置，运行时核心）**
+**Hooks（8 个 JS + 2 个 statusline 脚本 + 4 份宿主 hook 配置 + 1 份 band 挂载配置，运行时核心）**
 
 | 文件 | 行数 | 角色 |
 |---|--:|---|
 | `hooks/ponytail-config.js` | 175 | 配置解析：mode 归一化、XDG/APPDATA 路径、Claude / Qoder 配置目录、`isDeactivationCommand`、`isShellSafe`、写默认值 |
 | `hooks/ponytail-runtime.js` | 182 | 宿主探测（6 种）、flag 读写（共享 + 按项目 SHA-256）、Cursor 规则检测、同步的 `writeHookOutput` 协议适配 |
-| `hooks/ponytail-instructions.js` | 98 | **构建器**：读 SKILL.md → 按 mode 过滤 → 加头部；读不到时用逐字等于 AGENTS.md 的 fallback |
-| `hooks/ponytail-map.js` | 111 | 代码地图：正则提取定义，2000 字符预算；可作为子进程单独运行 |
+| `hooks/ponytail-instructions.js` | 98 | **构建器**：读 SKILL.md → 按 mode 过滤 → 加头部；读不到时用内置 fallback（规则同 AGENTS.md，无 H1，多一行切换级别的说明） |
+| `hooks/ponytail-map.js` | 111 | 代码地图：正则提取定义，文件夹清单部分预算 2000 字符；可作为子进程单独运行 |
 | `hooks/ponytail-activate.js` | 201 | SessionStart：读 `source`（压缩时保留级别）、写 flag、发规则和地图、复制 statusline 脚本并引导配置；Cursor 有规则文件时只发通知 |
 | `hooks/ponytail-mode-tracker.js` | 216 | UserPromptSubmit：解析 `/ponytail`、`/ponytail default X`、`/ponytail band …`、关闭指令；Qoder 没有 SessionStart，所以由这里顺带负责激活；Codex 和 Cursor 切级别时附带新级别全文 |
 | `hooks/ponytail-subagent.js` | 94 | SubagentStart：给子 agent 注入，`PONYTAIL_SUBAGENT_MATCHER` 正则限定范围（vm 超时 100ms） |
-| `hooks/ponytail-band-import.js` | 274 | 把过去的 Claude Code 会话导入 band 台账（成本按价格表估算） |
+| `hooks/ponytail-band-import.js` | 274 | 把过去的 Claude Code 会话导入 band 台账（成本取 Claude Code 自记总额和价格表估算中较大的一个） |
 | `hooks/ponytail-statusline.{sh,ps1}` | 18/24 | 读共享 flag，输出 ANSI 256 色 badge |
 | `hooks/{claude-codex,copilot,qoder,cursor}-hooks.json` | 41/21/26/17 | 各宿主的事件到脚本的映射（Qoder 由插件 manifest 直接加载；Cursor 版是模板，由 `scripts/cursor-hooks.js` 合并安装） |
 | `hooks/claude-band.json` | 6 | 空 `hooks` + `modules: ["./band/register.tsx"]`，挂载 band |
