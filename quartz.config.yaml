@@ -162,6 +162,32 @@ plugins:
     options:
       title: Notes
       folderDefaultState: open
+      # Each language gets its own tree. English pages hide zh/; Chinese pages show only the
+      # contents of zh/, lifted to the top level. The three values below are JavaScript source
+      # kept as strings: the explorer sends them to the browser as text and runs them there on
+      # every page load and every in-site navigation, so they can look at the current page.
+      filterFn: |-
+        (node) => {
+          if (node.slugSegment === "tags") return false;
+          const onZhPage = (document.body.dataset.slug || "").startsWith("zh/");
+          return (node.slugSegments[0] === "zh") === onZhPage;
+        }
+      # Runs on the root of the tree first. On a Chinese page it replaces the root's children
+      # with those of zh/, and points the site title at the Chinese home page.
+      mapFn: |-
+        (node) => {
+          if (node.slugSegments.length > 0) return;
+          if (!(document.body.dataset.slug || "").startsWith("zh/")) return;
+          const zh = node.children.find((child) => child.slugSegment === "zh");
+          if (zh) node.children = zh.children;
+          for (const link of document.querySelectorAll(".page-title a")) link.setAttribute("href", "/zh/");
+        }
+      # Folders first, then by URL segment, so both languages list their pages in the same order.
+      sortFn: |-
+        (a, b) => {
+          if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+          return a.slugSegment.localeCompare(b.slugSegment);
+        }
     layout:
       position: left
       priority: 50

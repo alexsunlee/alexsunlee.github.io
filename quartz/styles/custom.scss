@@ -242,21 +242,21 @@ article > .markdown-preview-view > .lang-switch:first-child + h1 {
 }
 
 // The site chrome follows the site locale (English). On Chinese pages, relabel the few visible strings.
-// `visibility` keeps each label's own font size and box; the Chinese text is drawn on top of it.
-@mixin zh-label($text) {
-  position: relative;
-  visibility: hidden;
+// The English text is set to zero size, so the Chinese label takes its place and its own width.
+// `$size` is the label's normal font size, which the zero-sized element can no longer pass down.
+@mixin zh-label($text, $size: 1rem) {
+  font-size: 0;
   &::after {
     content: $text;
-    position: absolute;
-    left: 0;
-    top: 0;
-    visibility: visible;
-    white-space: nowrap;
+    font-size: $size;
   }
 }
 
 body[data-slug^="zh/"] {
+  // The link target is switched to /zh/ by the explorer's mapFn in quartz.config.yaml.
+  .page-title a {
+    @include zh-label("Alex的学习空间", 1.75rem);
+  }
   .toc .toc-header h3 {
     @include zh-label("目录");
   }
@@ -269,7 +269,17 @@ body[data-slug^="zh/"] {
   .search .search-button p {
     @include zh-label("搜索");
   }
-  .breadcrumb-container .breadcrumb-element:first-child a {
+  // Breadcrumbs start at the Chinese home page: drop the crumb for the English root and
+  // show the crumb for /zh/ as the home crumb.
+  .breadcrumb-container .breadcrumb-element:first-child {
+    display: none;
+  }
+  .breadcrumb-container .breadcrumb-element:nth-child(2) a {
     @include zh-label("首页");
   }
+}
+
+// On the Chinese home page that would leave a single crumb for the page itself.
+body[data-slug="zh/index"] .breadcrumb-container {
+  display: none;
 }
